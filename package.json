@@ -1,0 +1,35 @@
+{
+  "name": "clefbound",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "compare": "node scripts/compare.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "6.0.0",
+    "@lucide/svelte": "1.96.0",
+    "@tauri-apps/api": "2.13.0",
+    "@vexflow-fonts/bravura": "1.0.2",
+    "svelte": "5.63.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "24.19.5",
+    "@types/three": "0.188.0",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3",
+    "prettier-plugin-svelte": "4.2.0",
+    "svelte-check": "4.8.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

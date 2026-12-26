@@ -1,0 +1,11 @@
+client 1280 720 DPI 96
+catalog and failure
+Windows File Open OK Неверный файл.vst3
+connect Pianoteq 9
+live input and damper
+client 1280 720 DPI 96
+restore and loop
+child loss and automatic fallback
+system synth
+client 1280 720 DPI 96
+PASS Pianoteq 9 · Modartt 9.0.2 2656 ms 41239 bytes. Late blocks: 0 / total 1424 ; WASAPI errors 0 xruns 0

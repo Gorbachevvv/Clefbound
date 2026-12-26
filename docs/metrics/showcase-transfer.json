@@ -1,0 +1,37 @@
+{
+  "exe": "9d9bfce0a27f8d02428f66bc0951510160507dbf106e18db7f05fd00ad598114",
+  "name": "transfer",
+  "file": "tests/midi/poses.mid",
+  "speed": 100,
+  "before": {
+    "device": "Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF",
+    "driver": "",
+    "instrumentMs": 0,
+    "rate": 96000,
+    "latency": 57.218,
+    "frames": 960,
+    "callbacks": 216,
+    "xruns": 0,
+    "errors": 0,
+    "gaps": 1,
+    "peak": 0,
+    "queueFull": 0,
+    "problem": null
+  },
+  "after": {
+    "device": "Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF",
+    "driver": "",
+    "instrumentMs": 0,
+    "rate": 96000,
+    "latency": 52.822,
+    "frames": 960,
+    "callbacks": 803,
+    "xruns": 0,
+    "errors": 0,
+    "gaps": 1,
+    "peak": 0.030782,
+    "queueFull": 0,
+    "problem": null
+  },
+  "errors": []
+}

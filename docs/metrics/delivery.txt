@@ -1,0 +1,8 @@
+NSIS and portable payloads match except for bundle tag: 7 resources and executable
+client 1280 720 DPI 96
+warning [TAURI] Couldn't find callback id 2793033685. This might happen when the app is reloaded while Rust is running an asynchronous operation.
+first {"name":"first","web":{"url":"http://tauri.localhost/","online":false,"pixels":[1280,720],"localFonts":2},"test_snapshot":"Error: page.evaluate: Command test_snapshot not found","test_event":"Error: page.evaluate: Command test_event not found","instrument":"builtin","dialog":"Windows File Open OK mixed.midi","idleDraws":0,"drawsAfterPlay":74,"playing":{"device":"Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF","driver":"","instrumentMs":0,"rate":96000,"latency":51.135,"frames":960,"callbacks":716,"xruns":0,"errors":0,"gaps":1,"peak":0.028808,"queueFull":0,"problem":null},"report":"Всего\t0 / 6\t0\t0\t6\t0","cursor":"500","origins":["http://ipc.localhost","http://tauri.localhost"],"errors":[]}
+client 1280 720 DPI 96
+warning [TAURI] Couldn't find callback id 4029791593. This might happen when the app is reloaded while Rust is running an asynchronous operation.
+second {"name":"second","web":{"url":"http://tauri.localhost/","online":false,"pixels":[1280,720],"localFonts":2},"test_snapshot":"Error: page.evaluate: Command test_snapshot not found","test_event":"Error: page.evaluate: Command test_event not found","instrument":"builtin","cursor":"500","pin":"До3\n0:00,000\nЛевая\nПалец 5 · задан","history":"26.12.2026, 19:25\nТ. 1–1\nОбе руки\n125%\n0% вовремя","origins":["http://ipc.localhost","http://tauri.localhost"],"errors":[]}
+Portable release offline check passed; progress identical after restart.

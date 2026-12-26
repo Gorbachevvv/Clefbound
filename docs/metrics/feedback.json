@@ -1,0 +1,197 @@
+{
+  "kind": "input",
+  "seconds": 30,
+  "elapsed": 30026.79999999702,
+  "binSha256": "cd1dc66a117352639ffe5a70960df90271cc1d6abead1bfe3441e34b8037efb7",
+  "hw": {
+    "Name": "NVIDIA GeForce RTX 3070",
+    "CurrentHorizontalResolution": 2560,
+    "CurrentVerticalResolution": 1440,
+    "CurrentRefreshRate": 85,
+    "DriverVersion": "32.0.16.3020"
+  },
+  "settings": {
+    "inner": [
+      1920,
+      1080
+    ],
+    "buffer": [
+      1920,
+      968
+    ],
+    "screen": [
+      2560,
+      1440
+    ],
+    "dpr": 1,
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002488) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "focus": true,
+    "visibility": "visible"
+  },
+  "visible": "visible",
+  "focus": true,
+  "startClock": {
+    "offset": -8.1198000029799,
+    "worstKeptRtt": 0.7999999970197678
+  },
+  "endClock": {
+    "offset": -8.161500000744127,
+    "worstKeptRtt": 0.8000000044703484
+  },
+  "frequency": 85,
+  "budget": 11.764705882352942,
+  "intervalLimit": 14.11764705882353,
+  "inputLimit": 23.529411764705884,
+  "frames": 2552,
+  "fps": 85.00103294079894,
+  "rafStamp": {
+    "n": 2551,
+    "min": 11.599999999998545,
+    "median": 11.799999999999272,
+    "p95": 11.899999999997817,
+    "p99": 11.900000000001455,
+    "max": 11.900000000001455,
+    "mean": 11.764562916503442
+  },
+  "callbackInterval": {
+    "n": 2551,
+    "min": 11.199999995529652,
+    "median": 11.799999997019768,
+    "p95": 11.899999998509884,
+    "p99": 11.900000005960464,
+    "max": 12.300000004470348,
+    "mean": 11.76456291650567
+  },
+  "submissionInterval": {
+    "n": 2551,
+    "min": 11.100000001490116,
+    "median": 11.799999997019768,
+    "p95": 11.900000005960464,
+    "p99": 12,
+    "max": 12.5,
+    "mean": 11.764484515874374
+  },
+  "drawCpu": {
+    "n": 2552,
+    "min": 0,
+    "median": 0.19999999552965164,
+    "p95": 0.30000000447034836,
+    "p99": 0.3999999985098839,
+    "max": 0.6000000014901161,
+    "mean": 0.1738636363794017
+  },
+  "taps": 172,
+  "latency": {
+    "n": 172,
+    "min": 0.7228999985127302,
+    "median": 10.551899997019063,
+    "p95": 11.219200001489298,
+    "p99": 11.90629999552948,
+    "max": 12.20499999553067,
+    "mean": 8.568231393884723
+  },
+  "framebuffer": {
+    "n": 0,
+    "mean": null
+  },
+  "pixelOverLimit": 0,
+  "overLimit": 0,
+  "prior": {
+    "device": "Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF",
+    "driver": "",
+    "instrumentMs": 0,
+    "rate": 96000,
+    "latency": 51.916,
+    "frames": 960,
+    "callbacks": 551,
+    "xruns": 0,
+    "errors": 0,
+    "gaps": 1,
+    "peak": 0.025818,
+    "queueFull": 0,
+    "problem": null
+  },
+  "after": {
+    "device": "Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF",
+    "driver": "",
+    "instrumentMs": 0,
+    "rate": 96000,
+    "latency": 54.583,
+    "frames": 960,
+    "callbacks": 3444,
+    "xruns": 0,
+    "errors": 0,
+    "gaps": 1,
+    "peak": 0.026685,
+    "queueFull": 0,
+    "problem": null
+  },
+  "beforeInstrument": {
+    "id": "builtin",
+    "label": "Встроенное пианино",
+    "detail": "",
+    "loading": null,
+    "problem": null,
+    "editor": false,
+    "opened": false,
+    "saved": false,
+    "nativePedal": false,
+    "latencyFrames": 0,
+    "peak": 0,
+    "lastPeak": 0,
+    "blocks": 0,
+    "late": 0,
+    "maxProcessUs": 0,
+    "attacks": [
+      0,
+      0,
+      0
+    ],
+    "releases": [
+      0,
+      0,
+      0
+    ],
+    "pedals": 0,
+    "held": 0
+  },
+  "afterInstrument": {
+    "id": "builtin",
+    "label": "Встроенное пианино",
+    "detail": "",
+    "loading": null,
+    "problem": null,
+    "editor": false,
+    "opened": false,
+    "saved": false,
+    "nativePedal": false,
+    "latencyFrames": 0,
+    "peak": 0,
+    "lastPeak": 0,
+    "blocks": 0,
+    "late": 0,
+    "maxProcessUs": 0,
+    "attacks": [
+      0,
+      0,
+      0
+    ],
+    "releases": [
+      0,
+      0,
+      0
+    ],
+    "pedals": 0,
+    "held": 0
+  },
+  "lateInstrumentBlocks": 0,
+  "deltas": {
+    "callbacks": 2893,
+    "gaps": 0,
+    "xruns": 0,
+    "errors": 0,
+    "queueFull": 0
+  },
+  "errors": []
+}

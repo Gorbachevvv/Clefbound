@@ -1,0 +1,70 @@
+# Clefbound — локальные инструменты, профили и сборки
+/.tools/
+/.local/
+/out/
+/.impeccable/review/
+
+# Svelte, Vite, TypeScript
+node_modules/
+/.svelte-kit/
+/dist/
+.vite/
+*.tsbuildinfo
+
+# Rust, Tauri и артефакты Windows
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+*.exe
+*.dll
+*.pdb
+*.msi
+
+# Профиль переносной версии и локальные инструменты
+userdata/
+Clefbound.portable
+instrument.bin
+*.vst3
+*.state
+
+# Личная библиотека. Учебный пример, банк звуков и тесты нужны в Git.
+*.mid
+*.midi
+*.sf2
+!/src-tauri/resources/coordination.mid
+!/src-tauri/resources/piano.sf2
+!/tests/midi/*.mid
+!/tests/midi/*.midi
+
+# Локальная конфигурация и ключи подписи
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pfx
+*.p12
+*.key
+
+# Тесты, кэши Python и временные файлы
+/coverage/
+/playwright-report/
+/test-results/
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+*.tmp
+*.bak
+
+# Редакторы и системные файлы
+.idea/
+.vs/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/tasks.json
+*.swp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

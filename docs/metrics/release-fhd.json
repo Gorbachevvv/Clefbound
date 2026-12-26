@@ -1,0 +1,192 @@
+{
+  "kind": "frames",
+  "seconds": 60,
+  "elapsed": 60000.19999999553,
+  "binSha256": "9d9bfce0a27f8d02428f66bc0951510160507dbf106e18db7f05fd00ad598114",
+  "hw": {
+    "Name": "NVIDIA GeForce RTX 3070",
+    "CurrentHorizontalResolution": 2560,
+    "CurrentVerticalResolution": 1440,
+    "CurrentRefreshRate": 85,
+    "DriverVersion": "32.0.16.3020"
+  },
+  "settings": {
+    "inner": [
+      1920,
+      1080
+    ],
+    "buffer": [
+      1920,
+      968
+    ],
+    "screen": [
+      2560,
+      1440
+    ],
+    "dpr": 1,
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002488) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "focus": true,
+    "visibility": "visible"
+  },
+  "visible": "visible",
+  "focus": true,
+  "startClock": {
+    "offset": -8.124600002980515,
+    "worstKeptRtt": 0.7999999970197678
+  },
+  "endClock": {
+    "offset": -8.131100002981839,
+    "worstKeptRtt": 0.7999999970197678
+  },
+  "frequency": 85,
+  "budget": 11.764705882352942,
+  "intervalLimit": 14.11764705882353,
+  "inputLimit": 23.529411764705884,
+  "frames": 5100,
+  "fps": 85.0014669796181,
+  "rafStamp": {
+    "n": 5099,
+    "min": 11.5,
+    "median": 11.799999999995634,
+    "p95": 11.80000000000291,
+    "p99": 11.900000000001455,
+    "max": 12,
+    "mean": 11.764502843695423
+  },
+  "callbackInterval": {
+    "n": 5099,
+    "min": 11.5,
+    "median": 11.799999997019768,
+    "p95": 11.899999998509884,
+    "p99": 11.900000005960464,
+    "max": 12,
+    "mean": 11.764502843695427
+  },
+  "submissionInterval": {
+    "n": 5099,
+    "min": 11.400000005960464,
+    "median": 11.799999997019768,
+    "p95": 11.899999998509884,
+    "p99": 12,
+    "max": 12.100000001490116,
+    "mean": 11.764483232006567
+  },
+  "drawCpu": {
+    "n": 5100,
+    "min": 0,
+    "median": 0.19999999552965164,
+    "p95": 0.29999999701976776,
+    "p99": 0.30000000447034836,
+    "max": 0.4000000059604645,
+    "mean": 0.1586274510271409
+  },
+  "taps": 0,
+  "latency": {
+    "n": 0,
+    "mean": null
+  },
+  "framebuffer": {
+    "n": 0,
+    "mean": null
+  },
+  "pixelOverLimit": 0,
+  "overLimit": 0,
+  "prior": {
+    "device": "Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF",
+    "driver": "",
+    "instrumentMs": 0,
+    "rate": 96000,
+    "latency": 50.52,
+    "frames": 960,
+    "callbacks": 569,
+    "xruns": 0,
+    "errors": 0,
+    "gaps": 1,
+    "peak": 0.025818,
+    "queueFull": 0,
+    "problem": null
+  },
+  "after": {
+    "device": "Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF",
+    "driver": "",
+    "instrumentMs": 0,
+    "rate": 96000,
+    "latency": 44.25,
+    "frames": 960,
+    "callbacks": 6565,
+    "xruns": 0,
+    "errors": 0,
+    "gaps": 1,
+    "peak": 0.026685,
+    "queueFull": 0,
+    "problem": null
+  },
+  "beforeInstrument": {
+    "id": "builtin",
+    "label": "Встроенное пианино",
+    "detail": "",
+    "loading": null,
+    "problem": null,
+    "editor": false,
+    "opened": false,
+    "saved": false,
+    "nativePedal": false,
+    "latencyFrames": 0,
+    "peak": 0,
+    "lastPeak": 0,
+    "blocks": 0,
+    "late": 0,
+    "maxProcessUs": 0,
+    "attacks": [
+      0,
+      0,
+      0
+    ],
+    "releases": [
+      0,
+      0,
+      0
+    ],
+    "pedals": 0,
+    "held": 0
+  },
+  "afterInstrument": {
+    "id": "builtin",
+    "label": "Встроенное пианино",
+    "detail": "",
+    "loading": null,
+    "problem": null,
+    "editor": false,
+    "opened": false,
+    "saved": false,
+    "nativePedal": false,
+    "latencyFrames": 0,
+    "peak": 0,
+    "lastPeak": 0,
+    "blocks": 0,
+    "late": 0,
+    "maxProcessUs": 0,
+    "attacks": [
+      0,
+      0,
+      0
+    ],
+    "releases": [
+      0,
+      0,
+      0
+    ],
+    "pedals": 0,
+    "held": 0
+  },
+  "lateInstrumentBlocks": 0,
+  "deltas": {
+    "callbacks": 5996,
+    "gaps": 0,
+    "xruns": 0,
+    "errors": 0,
+    "queueFull": 0
+  },
+  "errors": []
+}

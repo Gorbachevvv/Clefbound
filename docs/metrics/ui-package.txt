@@ -1,0 +1,19 @@
+actions
+client 1280 720 DPI 96
+Windows File Open OK broken.mid
+Windows File Open OK Плотный фрагмент для проверки частоты кадров, расстояния между пальцами и длинного названия.mid
+restored
+scale-100
+client 880 560 DPI 96
+client 1280 720 DPI 96
+client 1920 1080 DPI 96
+client 1280 720 DPI 96
+scale-125
+client 1280 720 DPI 96
+client 1920 1080 DPI 96
+client 1280 720 DPI 96
+scale-150
+client 1280 720 DPI 96
+client 1920 1080 DPI 96
+client 1280 720 DPI 96
+Native UI checks passed

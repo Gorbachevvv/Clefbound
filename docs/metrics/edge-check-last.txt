@@ -1,0 +1,11 @@
+client 1280 720 DPI 96
+Windows File Open OK mixed.midi
+20 ms cycles during webview stall 51 callbacks 103 log [
+  [ 48, 7.13010000000213 ],
+  [ 64, 9.662300000001778 ],
+  [ 64, 331.13410000000295 ],
+  [ 50, 686.5417000000016 ],
+  [ 52, 1182.2755000000016 ],
+  [ 76, 1618.579600000001 ]
+]
+grade [ '2 / 6', '1', '2', '1', '1' ] monitor output peak 0.009233

@@ -1,0 +1,17 @@
+
+> pianolearn@1.1.0 test
+> vitest run --reporter=verbose --silent=false tests/contrast.test.ts
+
+
+ RUN  v5.1.2 .
+
+stdout | tests/contrast.test.ts > основные пары текста, цифр и подсказок имеют контраст не менее 4,5 к 1
+contrast {"text/base":14.28,"muted/base":8.02,"hint/surface":6.18,"left/base":8.8,"right/base":9.23,"error/surface":6.65,"text/select":8.46,"ink/accent":15.03,"left/#202327":8.52,"right/#202327":8.94,"left/#242529":8.27,"right/#242529":8.67,"#55585c/ivory":6.17,"focus/base":11.43,"focus/surface":10.36}
+
+ ✓ tests/contrast.test.ts > основные пары текста, цифр и подсказок имеют контраст не менее 4,5 к 1 2ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  19:29:05
+   Duration  120ms (import 41%, transform 23%, worker 19%, tests 16%, environment 1%)
+

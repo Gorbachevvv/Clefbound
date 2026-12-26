@@ -1,0 +1,25 @@
+{
+  "transport": "midir -> ingest -> Engine -> WebView2",
+  "inject": false,
+  "connected": "CASIO USB-MIDI",
+  "started": "2026-12-26T10:31:07.655Z",
+  "expected": [
+    48,
+    55,
+    63,
+    67
+  ],
+  "attacks": 34,
+  "release": true,
+  "pedalDown": false,
+  "pedalUp": false,
+  "completed": false,
+  "partial": [
+    [
+      48
+    ]
+  ],
+  "responded": true,
+  "errors": [],
+  "finished": "2026-12-26T10:31:56.628Z"
+}

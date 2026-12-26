@@ -1,0 +1,36 @@
+    Updating crates.io index
+     Locking 7 packages to highest Rust 1.92 compatible versions
+      Adding com-scrape-types v0.1.1
+      Adding objc2-core-video v0.3.2
+      Adding quick-xml v0.41.0
+      Adding rtrb v0.3.6
+      Adding vst3 v0.3.0
+      Adding vst3-host v0.12.0
+      Adding xcb v1.7.1
+ Downloading crates ...
+  Downloaded libloading v0.8.9
+  Downloaded com-scrape-types v0.1.1
+  Downloaded rtrb v0.3.6
+  Downloaded winapi v0.3.9
+   Compiling windows-sys v0.61.2
+   Compiling winapi v0.3.9
+   Compiling com-scrape-types v0.1.1
+   Compiling libloading v0.8.9
+   Compiling rtrb v0.3.6
+   Compiling vst3 v0.3.0
+   Compiling vst3-host v0.12.0
+   Compiling winapi-util v0.1.11
+   Compiling muda v0.22.3
+   Compiling window-vibrancy v0.8.1
+   Compiling same-file v1.0.6
+   Compiling walkdir v2.5.1
+   Compiling tauri-utils v2.11.1
+   Compiling tauri-runtime v2.13.1
+   Compiling tauri-runtime-wry v2.14.0
+   Compiling tauri v2.13.1
+   Compiling pianolearn v1.0.0 (.\src-tauri)
+    Finished `dev` profile [unoptimized] target(s) in 19.14s
+     Running `src-tauri\target\debug\examples\vst_check.exe "C:/Program Files/Common Files/VST3/Pianoteq 9/Pianoteq 9.vst3"`
+Pianoteq 9 / Modartt 9.0.2 · Instrument|Fx · in 1 out 8 · midi true · editor true
+Latency 0 frames, CC64 Some(1835232576), state Ok(41239) bytes
+rendered 4 s in 195.5039ms. peak 0.1749983, tail 0.0000012828384, onset Some(4917) (sent 4800)

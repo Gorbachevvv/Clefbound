@@ -1,0 +1,50 @@
+{
+  "states": [
+    1,
+    0,
+    1,
+    0,
+    1
+  ],
+  "through": "show",
+  "pause": 4440.5855249999995,
+  "changed": [
+    [
+      "a",
+      "playing",
+      998.9999405881192,
+      6000
+    ],
+    [
+      "b",
+      "playing",
+      998.9999405881192,
+      4229.999785727643
+    ],
+    [
+      "b",
+      "playing",
+      998.9999405881192,
+      2609.9999610413893
+    ],
+    [
+      "a",
+      "playing",
+      279.00001850533994,
+      2609.9999610413893
+    ]
+  ],
+  "status": {
+    "device": "Динамики (2- Focusrite USB Audio) [Speaker] via S/PDIF",
+    "rate": 96000,
+    "latency": 55.26,
+    "frames": 960,
+    "callbacks": 1944,
+    "xruns": 0,
+    "errors": 0,
+    "gaps": 1,
+    "peak": 0.178715,
+    "queueFull": 0,
+    "problem": null
+  }
+}
