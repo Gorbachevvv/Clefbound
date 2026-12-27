@@ -1,6 +1,6 @@
 [package]
 name = "clefbound"
-version = "1.5.0"
+version = "1.5.1"
 description = "Offline piano practice with MIDI, sheet music and 3D fingering"
 authors = ["Clefbound contributors"]
 license = "GPL-3.0-only"
