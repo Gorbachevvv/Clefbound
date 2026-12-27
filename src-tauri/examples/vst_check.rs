@@ -1,6 +1,13 @@
 //! Explicit opt-in local check. Only loads the one instrument specified by the user.
 //! The samples are measured in memory, never routed to a MIDI or audio device.
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("This diagnostic requires Windows.");
+}
+
+#[cfg(windows)]
 use vst3_host::{audio::AudioBuffers, midi::MidiChannel, simple};
+#[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args_os()
         .nth(1)

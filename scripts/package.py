@@ -32,13 +32,6 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def write_guide():
-    raw = (ROOT / "docs/РУКОВОДСТВО.md").read_text(encoding="utf-8")
-    raw = re.sub(r"^#+ ", "", raw.replace("**", ""), flags=re.M)
-    raw = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", raw)
-    (RES / "Guide-RU.txt").write_text(raw, encoding="utf-8-sig", newline="\r\n")
-
-
 def check_zip(path):
     with zipfile.ZipFile(path) as archive:
         bad = archive.testzip()
@@ -76,22 +69,21 @@ def binaries():
 
 
 def sources():
-    base = ["LICENSE", "PRODUCT.md", "DESIGN.md", "README.md", ".gitignore", ".prettierrc.json",
+    base = ["LICENSE", "Release.bat", "README.md", ".gitignore", ".prettierrc.json",
             "index.html", "package.json", "package-lock.json", "svelte.config.js",
             "tsconfig.json", "vite.config.ts", "src-tauri/Cargo.toml",
             "src-tauri/Cargo.lock", "src-tauri/build.rs", "src-tauri/tauri.conf.json",
-            ".impeccable/design.json"]
-    folders = [".github/workflows", "src", "lab", "licenses", "assets", "tests", "docs", "scripts",
+            "src-tauri/tauri.linux.conf.json", "src-tauri/tauri.macos.conf.json"]
+    folders = [".github/workflows", "src", "lab", "licenses", "assets", "tests", "docs/screenshots", "scripts",
                "src-tauri/src", "src-tauri/examples", "src-tauri/icons",
-               "src-tauri/resources", "src-tauri/tests",
-               ".impeccable/surfaces"]
+               "src-tauri/resources", "src-tauri/tests"]
     # Exclude ignored files (diagnostics, local MIDI files, etc.) even in source folders.
     # A standalone source ZIP can still be rebuilt without a Git checkout.
     tracked = None
     if (ROOT / ".git").exists():
         paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
         tracked = set(paths.decode("utf-8").split("\0"))
-    files = [ROOT / f for f in base if (ROOT / f).is_file()]
+    files = [ROOT / f for f in base if (ROOT / f).is_file() and (tracked is None or f in tracked)]
     for folder in folders:
         for f in (ROOT / folder).rglob("*"):
             if not f.is_file() or "__pycache__" in f.parts or f.name in ("Thumbs.db", ".DS_Store"):
@@ -112,8 +104,10 @@ def sources():
 def validate_version(tag=None):
     config = json.loads((NATIVE / "tauri.conf.json").read_text(encoding="utf8"))
     cargo = tomllib.loads((NATIVE / "Cargo.toml").read_text(encoding="utf8"))
+    native_lock = tomllib.loads((NATIVE / "Cargo.lock").read_text(encoding="utf8"))
+    locked = [p["version"] for p in native_lock["package"] if p["name"] == cargo["package"]["name"]]
     lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf8"))
-    if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", VERSION) or not (
+    if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", VERSION) or locked != [VERSION] or not (
             VERSION == config["version"] == cargo["package"]["version"]
             == lock["version"] == lock["packages"][""]["version"]):
         raise ValueError("Inconsistent project versions")
@@ -121,20 +115,30 @@ def validate_version(tag=None):
         raise ValueError(f"Expected tag v{VERSION}")
 
 
-def manifest():
-    signature = (OUT / (SETUP + ".sig")).read_text(encoding="ascii").strip()
-    if not signature:
-        raise ValueError("Empty signature")
+DEB = f"Clefbound_{VERSION}_amd64.deb"
+DMG = f"Clefbound_{VERSION}_universal.dmg"
+APP = f"Clefbound_{VERSION}_universal.app.tar.gz"
+
+
+def manifest(desktop):
+    packages = {"windows-x86_64": SETUP}
+    if desktop:
+        packages.update({"linux-x86_64": DEB, "darwin-x86_64": APP, "darwin-aarch64": APP})
     release = "https://github.com/Gorbachevvv/Clefbound/releases/download"
-    data = {"version": VERSION, "platforms": {"windows-x86_64": {
-        "url": f"{release}/v{VERSION}/{SETUP}", "signature": signature}}}
+    data = {"version": VERSION, "platforms": {}}
+    for target, filename in packages.items():
+        signature = (OUT / (filename + ".sig")).read_text(encoding="ascii").strip()
+        if not signature:
+            raise ValueError(f"Empty signature for {target}")
+        data["platforms"][target] = {
+            "url": f"{release}/v{VERSION}/{filename}", "signature": signature}
     (OUT / "latest.json").write_text(json.dumps(data, indent=2) + "\n", encoding="ascii", newline="\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--guide", action="store_true", help="Render the plain-text guide before NSIS")
-    parser.add_argument("--source-only", action="store_true", help="Refresh documentation and evidence")
+    parser.add_argument("--desktop", action="store_true", help="Include macOS and Linux packages")
+    parser.add_argument("--source-only", action="store_true", help="Refresh the source archive")
     parser.add_argument("--manifest", action="store_true", help="Finalize a verified signed release")
     parser.add_argument("--check-version", action="store_true")
     parser.add_argument("--tag")
@@ -142,13 +146,12 @@ def main():
     validate_version(args.tag)
     if args.check_version:
         return
-    if args.guide:
-        write_guide()
-        return
     OUT.mkdir(exist_ok=True)
     names = [SETUP, PORTABLE, SOURCE]
     if args.manifest:
-        manifest()
+        manifest(args.desktop)
+        if args.desktop:
+            names.extend([DEB, DMG, APP, DEB + ".sig", APP + ".sig"])
         names.extend([SETUP + ".sig", "latest.json"])
     else:
         if not args.source_only:
@@ -159,6 +162,8 @@ def main():
         sources()
         if args.source_only and (OUT / "latest.json").exists() and (OUT / (SETUP+".sig")).exists():
             names.extend([SETUP+".sig", "latest.json"])
+            if "linux-x86_64" in json.loads((OUT / "latest.json").read_text())["platforms"]:
+                names.extend([DEB, DMG, APP, DEB + ".sig", APP + ".sig"])
     sums = "".join(f"{digest(OUT / name)}  {name}\n" for name in names)
     (OUT / "SHA256SUMS.txt").write_text(sums, encoding="ascii", newline="\n")
     print(sums)

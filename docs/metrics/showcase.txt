@@ -1,6 +1,0 @@
-client 1920 1080 DPI 96
-Recorded 854 app frames over 10.154 s
-client 1920 1080 DPI 96
-Recorded 501 app frames over 5.944 s
-client 1920 1080 DPI 96
-Recorded 2183 app frames over 26.104 s

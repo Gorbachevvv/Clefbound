@@ -41,7 +41,6 @@ try {
   Invoke-BuildStep cargo.exe (@('clippy','--locked','--all-targets','--features','test-input') + $manifest + @('--','-D','warnings'))
   if (-not $CheckOnly) {
     Invoke-BuildStep node.exe @('scripts/notices.mjs')
-    Invoke-BuildStep $python @('scripts/package.py','--guide')
     # Keep absolute build paths from the project-local Cargo registry out of the shipped EXE.
     $previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
     try {

@@ -1,5 +1,12 @@
 //! Inspect (never configure) one named ASIO output driver. No inputs are opened.
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("This diagnostic requires Windows.");
+}
+
+#[cfg(windows)]
 use maolan_asio::{Driver, com, drivers};
+#[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some(name) = std::env::args().nth(1) else {
         for d in drivers()? {

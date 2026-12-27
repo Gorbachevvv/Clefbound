@@ -13,7 +13,22 @@ fn installer_matches_embedded_key_and_version() {
     let key = conf["plugins"]["updater"]["pubkey"].as_str().unwrap();
     let public = PublicKey::decode(&decode(key)).unwrap();
     let version = env!("CARGO_PKG_VERSION");
-    let file = format!("../out/Clefbound_{version}_x64-setup.exe");
+    verify(&public, version, "x64-setup.exe");
+}
+
+#[test]
+#[ignore = "requires signed Linux and macOS packages"]
+fn desktop_packages_match_embedded_key_and_version() {
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let key = conf["plugins"]["updater"]["pubkey"].as_str().unwrap();
+    let public = PublicKey::decode(&decode(key)).unwrap();
+    for suffix in ["amd64.deb", "universal.app.tar.gz"] {
+        verify(&public, env!("CARGO_PKG_VERSION"), suffix);
+    }
+}
+
+fn verify(public: &PublicKey, version: &str, suffix: &str) {
+    let file = format!("../out/Clefbound_{version}_{suffix}");
     let signature =
         Signature::decode(&decode(&fs::read_to_string(format!("{file}.sig")).unwrap())).unwrap();
     let mut bytes = fs::read(file).unwrap();

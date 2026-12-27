@@ -2,7 +2,13 @@
 /.tools/
 /.local/
 /out/
-/.impeccable/review/
+/.impeccable/
+/PRODUCT.md
+/DESIGN.md
+/docs/*.md
+/docs/compare/
+/docs/metrics/
+/docs/evidence/
 
 # Svelte, Vite, TypeScript
 node_modules/

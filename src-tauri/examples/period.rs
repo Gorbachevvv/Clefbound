@@ -1,8 +1,15 @@
 //! Check the default Windows shared-mode endpoint. No setting changes.
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("This diagnostic requires Windows.");
+}
+
+#[cfg(windows)]
 use windows::{
     Win32::{Media::Audio::*, System::Com::*},
     core::Result,
 };
+#[cfg(windows)]
 fn main() -> Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
