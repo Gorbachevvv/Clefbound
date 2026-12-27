@@ -34,7 +34,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libssl-dev libxdo-dev
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libssl-dev libxdo-dev xvfb xauth xdotool
       - name: Prepare Rust and frontend
         run: |
           rustup toolchain install stable --profile minimal --component clippy --no-self-update
@@ -59,7 +59,16 @@ jobs:
           test "$(dpkg-deb -f "$deb" Version)" = "$v"
           dpkg-deb -x "$deb" "$RUNNER_TEMP/package"
           test -x "$RUNNER_TEMP/package/usr/bin/clefbound"
-          cmp src-tauri/resources/piano.sf2 "$RUNNER_TEMP/package/usr/lib/clefbound/resources/piano.sf2"
+          product=$(node -p "require('./src-tauri/tauri.conf.json').productName")
+          cmp src-tauri/resources/piano.sf2 "$RUNNER_TEMP/package/usr/lib/$product/resources/piano.sf2"
+          xvfb-run -a bash -e -c '
+            "$RUNNER_TEMP/package/usr/bin/clefbound" &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            timeout 45s xdotool search --sync --onlyvisible --name "^Clefbound$"
+            sleep 3
+            kill -0 "$pid"
+          '
       - name: Package universal macOS app and disk image
         if: inputs.packages && runner.os == 'macOS'
         run: |
@@ -69,7 +78,8 @@ jobs:
           v=$(node -p "require('./package.json').version")
           bundle=src-tauri/target/universal-apple-darwin/release/bundle
           app="$bundle/macos/Clefbound.app"
-          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/clefbound"
+          binary=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
+          lipo "$app/Contents/MacOS/$binary" -verify_arch x86_64 arm64
           codesign --verify --deep --strict "$app"
           cmp src-tauri/resources/piano.sf2 "$app/Contents/Resources/resources/piano.sf2"
           cp "$bundle"/dmg/*.dmg "out/Clefbound_${v}_universal.dmg"
