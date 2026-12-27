@@ -313,7 +313,7 @@
   "ioError": "Zugriff auf Einstellungen und Übungsdateien prüfen.",
   "inputError": "MIDI-Eingang belegt. Andere MIDI-Apps schließen.",
   "portError": "Virtuellen MIDI-Port prüfen. Ein- und Ausgang trennen.",
-  "audioError": "Windows-Audioausgang und Geräteverbindung prüfen.",
+  "audioError": "Audioausgang und Geräteverbindung prüfen.",
   "asioError": "ASIO-Treiber, Abtastrate und Puffergröße prüfen.",
   "pluginError": "VST3-x64-Instrument, Installation und Aktivierung prüfen.",
   "pluginChanged": "VST3-Datei geändert. Instrument erneut wählen.",

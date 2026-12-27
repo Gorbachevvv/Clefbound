@@ -29,6 +29,7 @@ try {
         switch (cmd) {
           case 'subscribe':
             return {
+              windows: location.search !== '?unix',
               portable: location.search === '?portable',
               development: false,
               library: { prefs, last: null },
@@ -112,6 +113,13 @@ try {
   })
   await page.getByRole('button', { name: 'Check for updates' }).click()
   await page.getByText('You’re up to date.').waitFor()
+  await page.goto(base + '?unix')
+  await page.locator('header .update').click()
+  await page.locator('.sections button').first().click()
+  assert.equal(await page.getByText('Windows default · WASAPI').count(), 0)
+  await page.locator('.sections button').nth(1).click()
+  await page.getByLabel('Virtual MIDI output', { exact: true }).waitFor()
+  assert.equal(await page.getByText('VST3 plug-in').count(), 0)
   await page.goto(base + '?portable')
   await page.locator('header .update').click()
   await page.getByText('GitHub Releases ↗').click()

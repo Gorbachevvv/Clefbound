@@ -65,10 +65,11 @@
     ['Esc', t('keyEsc')],
   ])
   onMount(() => {
-    void api
-      .listDrivers()
-      .then((v) => (drivers = v))
-      .catch(() => {})
+    if (updates.windows)
+      void api
+        .listDrivers()
+        .then((v) => (drivers = v))
+        .catch(() => {})
     const load = () => {
       // The instrument tab owns its own command responses and polling.
       if (tab !== 1)
@@ -165,7 +166,9 @@
     <button class="current secondary" onclick={() => (tab = 1)}>
       <span class="ellipsis">
         {tone?.loading
-          ? t('connecting', { name: tone.loading === 'инструмент' ? 'VST3' : tone.loading })
+          ? t('connecting', {
+              name: tone.loading === 'инструмент' ? (updates.windows ? 'VST3' : 'MIDI') : tone.loading,
+            })
           : !tone || tone.id === 'builtin'
             ? t('builtin')
             : tone.label}
@@ -183,18 +186,20 @@
     {@render slider('live', t('live'), 0, 100, 1, '%', 100)}
     {@render slider('click', t('click'), 0, 100, 1, '%', 100)}
   </div>
-  <label class="device">
-    {t('output')}
-    <select
-      aria-label={t('output')}
-      disabled={connecting || !!tone?.loading || tone?.editorBusy || tone?.opened}
-      value={device?.driver ?? ''}
-      onchange={(e) => void changeOutput(e.currentTarget.value)}
-    >
-      <option value="">{t('defaultOutput')}</option>
-      {#each drivers as name}<option value={name}>{name}</option>{/each}
-    </select>
-  </label>
+  {#if updates.windows}
+    <label class="device">
+      {t('output')}
+      <select
+        aria-label={t('output')}
+        disabled={connecting || !!tone?.loading || tone?.editorBusy || tone?.opened}
+        value={device?.driver ?? ''}
+        onchange={(e) => void changeOutput(e.currentTarget.value)}
+      >
+        <option value="">{t('defaultOutput')}</option>
+        {#each drivers as name}<option value={name}>{name}</option>{/each}
+      </select>
+    </label>
+  {/if}
   {#if driverIssue || device?.problem}<p
       class="attention"
       role="alert"
@@ -214,7 +219,7 @@
     {@render checkbox('monitor', t('monitor'))}
     {@render slider('live', t('live'), 0, 100, 1, '%', 100)}
   </div>
-  <Instrument bind:tone {ports} {prefs} {connecting} />
+  <Instrument windows={updates.windows} bind:tone {ports} {prefs} {connecting} />
 {:else if tab === 2}
   {@render slider('count', t('count'), 0, 8, 1, ' ' + t('beats'))}
   {@render slider('loopCount', t('loopCount'), 0, 8, 1, ' ' + t('beats'))}

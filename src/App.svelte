@@ -621,12 +621,12 @@
       }
     }
     if (e.code === 'Tab') document.documentElement.dataset.keyboard = ''
-    if (e.ctrlKey && e.code === 'KeyO' && !shown) {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyO' && !shown) {
       e.preventDefault()
       void open('open')
       return
     }
-    if (e.ctrlKey && e.code === 'KeyZ' && !shown && snap && !active(snap) && undo) {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !shown && snap && !active(snap) && undo) {
       e.preventDefault()
       void edit({ type: 'undo' })
       return
@@ -682,6 +682,7 @@
         .catch(fail)
       prefs = boot.library.prefs
       setLanguage(prefs.language || navigator.language)
+      updates.windows = boot.windows
       updates.portable = boot.portable
       updates.development = boot.development
       if (prefs.autoUpdate && !updates.development) void updates.check()

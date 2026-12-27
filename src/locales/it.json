@@ -313,7 +313,7 @@
   "ioError": "Verifica i permessi dei file di impostazioni e lezioni.",
   "inputError": "Ingresso MIDI non disponibile. Chiudi le app che lo usano.",
   "portError": "Controlla la porta MIDI virtuale. Separa ingresso e uscita.",
-  "audioError": "Verifica l’uscita audio Windows e il collegamento.",
+  "audioError": "Verifica l’uscita audio e il collegamento.",
   "asioError": "Verifica driver ASIO, frequenza e buffer.",
   "pluginError": "Verifica installazione e attivazione dello strumento VST3 x64.",
   "pluginChanged": "File VST3 modificato. Selezionalo di nuovo.",

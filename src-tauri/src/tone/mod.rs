@@ -3,18 +3,23 @@
 pub mod bridge;
 pub mod catalog;
 pub mod ports;
+#[cfg(windows)]
 pub mod vst;
 
 use crate::audio::{AudioStatus, Mono, Output};
 use bridge::Link;
 use catalog::Choice;
 use serde::Serialize;
+#[cfg(windows)]
 use std::{
     fs,
     io::Write,
     os::windows::process::CommandExt,
+    process::{Command, Stdio},
+};
+use std::{
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Child,
     sync::{
         Arc, Mutex,
         atomic::{
@@ -25,7 +30,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+#[cfg(windows)]
 pub fn is_module(p: &Path) -> bool {
     catalog::module(p).is_some()
 }
@@ -80,9 +87,15 @@ impl Running {
         None
     }
     fn create(which: &Choice, dir: &Path, mono: Mono, info: &AudioStatus) -> Result<Self, String> {
+        #[cfg(windows)]
         let vst = matches!(which, Choice::Vst { .. });
+        #[cfg(not(windows))]
+        let vst = {
+            let _ = dir;
+            false
+        };
         if info.rate == 0 {
-            return Err("Звуковой выход Windows пока недоступен.".into());
+            return Err("Звуковой выход пока недоступен.".into());
         }
         let link = Arc::new(Link::create(vst).map_err(|e| e.to_string())?);
         let mut running = Self {
@@ -91,6 +104,7 @@ impl Running {
             sender: None,
         };
         match which {
+            #[cfg(windows)]
             Choice::Vst { path, digest } => {
                 let dir = dir.join("Instruments");
                 fs::create_dir_all(&dir).map_err(|_| "Не удаётся создать папку тембров.")?;

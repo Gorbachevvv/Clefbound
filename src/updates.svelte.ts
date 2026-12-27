@@ -7,6 +7,7 @@ export class Updates {
   state = $state<UpdateState>('idle')
   version = $state('')
   progress = $state(0)
+  windows = $state(false)
   portable = $state(false)
   development = $state(false)
 
@@ -29,7 +30,7 @@ export class Updates {
     const progress = new Channel<number>()
     progress.onmessage = (value) => (this.progress = value)
     try {
-      // On success the Windows installer restarts the application.
+      // A successful installation restarts the application.
       await invoke('install_update', { version: this.version, progress })
     } catch {
       this.state = 'installFail'

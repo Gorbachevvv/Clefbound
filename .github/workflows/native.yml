@@ -1,0 +1,84 @@
+name: Linux and macOS
+on:
+  workflow_call:
+    inputs:
+      packages:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libssl-dev libxdo-dev
+      - name: Prepare Rust and frontend
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+          npm ci --no-fund --no-audit
+          npm run build
+          node scripts/notices.mjs
+      - name: Test native code
+        if: '!inputs.packages'
+        run: |
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Package Debian x64
+        if: inputs.packages && runner.os == 'Linux'
+        run: |
+          npm run tauri -- build --ci --bundles deb -- --locked
+          mkdir -p out
+          v=$(node -p "require('./package.json').version")
+          deb="out/Clefbound_${v}_amd64.deb"
+          cp src-tauri/target/release/bundle/deb/*.deb "$deb"
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test "$(dpkg-deb -f "$deb" Version)" = "$v"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/package"
+          test -x "$RUNNER_TEMP/package/usr/bin/clefbound"
+          cmp src-tauri/resources/piano.sf2 "$RUNNER_TEMP/package/usr/lib/clefbound/resources/piano.sf2"
+      - name: Package universal macOS app and disk image
+        if: inputs.packages && runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm run tauri -- build --ci --target universal-apple-darwin --bundles app,dmg -- --locked
+          mkdir -p out
+          v=$(node -p "require('./package.json').version")
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          app="$bundle/macos/Clefbound.app"
+          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/clefbound"
+          codesign --verify --deep --strict "$app"
+          cmp src-tauri/resources/piano.sf2 "$app/Contents/Resources/resources/piano.sf2"
+          cp "$bundle"/dmg/*.dmg "out/Clefbound_${v}_universal.dmg"
+          COPYFILE_DISABLE=1 tar -czf "out/Clefbound_${v}_universal.app.tar.gz" -C "$bundle/macos" Clefbound.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.packages
+        with:
+          name: package-${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

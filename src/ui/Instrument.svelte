@@ -7,11 +7,12 @@
   import type { InstrumentStatus, Catalog, Ports, Prefs } from '../types'
 
   let {
+    windows,
     tone = $bindable(),
     ports,
     prefs,
     connecting,
-  }: { tone?: InstrumentStatus; ports: Ports; prefs: Prefs; connecting: boolean } = $props()
+  }: { windows: boolean; tone?: InstrumentStatus; ports: Ports; prefs: Prefs; connecting: boolean } = $props()
   let catalog = $state.raw<Catalog>({ vst: [], midi: [] })
   let vst = $state(''),
     midi = $state(''),
@@ -121,7 +122,9 @@
   <div class="summary" aria-live="polite">
     <strong class="ellipsis" title={tone?.id === 'builtin' ? t('builtin') : tone?.detail || tone?.label}>
       {tone?.loading
-        ? t('connecting', { name: tone.loading === 'инструмент' ? 'VST3' : tone.loading })
+        ? t('connecting', {
+            name: tone.loading === 'инструмент' ? (windows ? 'VST3' : 'MIDI') : tone.loading,
+          })
         : !tone || tone.id === 'builtin'
           ? t('builtin')
           : tone.label}
@@ -176,7 +179,7 @@
 {/if}
 <hr />
 <div class="row">
-  <h3 class="spacer">{t('plugin')}</h3>
+  <h3 class="spacer">{windows ? t('plugin') : t('other')}</h3>
   <button
     class="icon"
     title={t('refresh')}
@@ -187,49 +190,51 @@
     <RefreshCw size={16} />
   </button>
 </div>
-<div class="pick">
-  <select
-    aria-label={t('plugin')}
-    bind:value={vst}
-    onchange={() => {
-      manual = true
-      message = ''
-      problem = ''
-    }}
-    disabled={reading || working}
-    title={chosen?.detail}
-  >
-    <option value="">{reading ? t('scanning') : t('chooseInstrument')}</option>
-    {#each catalog.vst as v}<option value={v.id} title={v.detail}>{v.label}</option>{/each}
-  </select>
-  <button
-    class="icon secondary"
-    disabled={working}
-    aria-label={t('vstFile')}
-    title={t('vstFile')}
-    onclick={() => act('file')}
-  >
-    <FolderOpen size={18} />
-  </button>
-  <button
-    class={vst && vst !== tone?.id ? 'primary' : 'secondary'}
-    disabled={!vst || working || vst === tone?.id}
-    onclick={() => act(vst)}
-  >
-    {vst && vst === tone?.id ? t('connected') : t('connect')}
-  </button>
-</div>
-<p class="hint">
-  {#if manual && chosen && chosen.id !== tone?.id && !working}
-    {t('chooseHelp', {
-      name: chosen.label,
-      active: !tone || tone.id === 'builtin' ? t('builtin') : tone.label,
-    })}
-  {:else}
-    {t('trusted')}
-  {/if}
-</p>
-<h3>{t('other')}</h3>
+{#if windows}
+  <div class="pick">
+    <select
+      aria-label={t('plugin')}
+      bind:value={vst}
+      onchange={() => {
+        manual = true
+        message = ''
+        problem = ''
+      }}
+      disabled={reading || working}
+      title={chosen?.detail}
+    >
+      <option value="">{reading ? t('scanning') : t('chooseInstrument')}</option>
+      {#each catalog.vst as v}<option value={v.id} title={v.detail}>{v.label}</option>{/each}
+    </select>
+    <button
+      class="icon secondary"
+      disabled={working}
+      aria-label={t('vstFile')}
+      title={t('vstFile')}
+      onclick={() => act('file')}
+    >
+      <FolderOpen size={18} />
+    </button>
+    <button
+      class={vst && vst !== tone?.id ? 'primary' : 'secondary'}
+      disabled={!vst || working || vst === tone?.id}
+      onclick={() => act(vst)}
+    >
+      {vst && vst === tone?.id ? t('connected') : t('connect')}
+    </button>
+  </div>
+  <p class="hint">
+    {#if manual && chosen && chosen.id !== tone?.id && !working}
+      {t('chooseHelp', {
+        name: chosen.label,
+        active: !tone || tone.id === 'builtin' ? t('builtin') : tone.label,
+      })}
+    {:else}
+      {t('trusted')}
+    {/if}
+  </p>
+  <h3>{t('other')}</h3>
+{/if}
 <div class="pick port">
   <select aria-label={t('virtual')} bind:value={midi} disabled={reading || working}>
     <option value="">{catalog.midi.length ? t('chooseOutput') : t('noOutput')}</option>

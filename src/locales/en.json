@@ -313,7 +313,7 @@
   "ioError": "Check read and write access to settings and practice files.",
   "inputError": "MIDI input unavailable. Close other apps using it.",
   "portError": "Check the virtual MIDI port. Use separate input and output ports.",
-  "audioError": "Check Windows audio output and device connection.",
+  "audioError": "Check audio output and device connection.",
   "asioError": "Check the ASIO driver, sample rate and buffer size.",
   "pluginError": "Check the VST3 x64 instrument, installation and activation.",
   "pluginChanged": "VST3 file changed. Select the instrument again.",

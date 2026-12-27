@@ -1,4 +1,4 @@
-//! Windows software instruments and virtual cables only. Never open a keyboard
+//! Software instruments and virtual cables only. Never open a keyboard
 //! or mirror an input back to its own port. The dedicated sender clocks the
 //! score against the future WASAPI timestamp; live notes bypass that delay.
 use super::bridge::*;
@@ -17,6 +17,8 @@ use std::{
 pub fn virtual_name(name: &str) -> bool {
     let n = name.to_lowercase();
     [
+        "iac driver",
+        "midi through",
         "loopmidi",
         "loopbe",
         "loopback",

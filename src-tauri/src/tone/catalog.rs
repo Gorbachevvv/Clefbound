@@ -1,16 +1,18 @@
 //! List files without executing them. Native plug-ins are code: the webview
 //! chooses opaque ids, never an arbitrary DLL path. An automatic reload requires
 //! a matching per-user Windows DPAPI record and unchanged module contents.
-use super::{is_module, ports};
+#[cfg(windows)]
+use super::is_module;
+use super::ports;
 use crate::store::replace;
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use std::{env, io::Read, os::windows::fs::MetadataExt, ptr};
 use std::{
-    env, fs,
-    io::{self, Read},
-    os::windows::fs::MetadataExt,
+    fs, io,
     path::{Path, PathBuf},
-    ptr,
 };
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::LocalFree, Security::Cryptography::*,
     Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT,
@@ -21,6 +23,7 @@ use windows_sys::Win32::{
 pub enum Choice {
     #[default]
     Builtin,
+    #[cfg(windows)]
     Vst {
         path: PathBuf,
         digest: String,
@@ -43,15 +46,18 @@ pub struct Catalog {
 fn key(text: &str) -> String {
     blake3::hash(text.to_lowercase().as_bytes()).to_hex()[..24].to_owned()
 }
+#[cfg(windows)]
 fn id(p: &Path) -> String {
     format!("vst-{}", key(&p.to_string_lossy()))
 }
+#[cfg(windows)]
 fn name(p: &Path) -> String {
     p.file_stem()
         .unwrap_or_default()
         .to_string_lossy()
         .to_string()
 }
+#[cfg(windows)]
 pub fn module(path: &Path) -> Option<PathBuf> {
     if !path.extension()?.eq_ignore_ascii_case("vst3") {
         return None;
@@ -76,6 +82,7 @@ pub fn module(path: &Path) -> Option<PathBuf> {
     let first = files.next()?;
     files.next().is_none().then_some(first)
 }
+#[cfg(windows)]
 fn scan(root: &Path, depth: u8, paths: &mut Vec<PathBuf>) {
     let Ok(items) = fs::read_dir(root) else {
         return;
@@ -98,6 +105,7 @@ fn scan(root: &Path, depth: u8, paths: &mut Vec<PathBuf>) {
         }
     }
 }
+#[cfg(windows)]
 fn modules() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(dir) = env::var_os("CommonProgramFiles") {
@@ -119,20 +127,28 @@ fn modules() -> Vec<PathBuf> {
     paths
 }
 pub fn list(current: &Choice) -> Catalog {
-    let mut paths = modules();
-    if let Choice::Vst { path, .. } = current
-        && !paths.contains(path)
-    {
-        paths.insert(0, path.clone())
-    }
-    let vst = paths
-        .iter()
-        .map(|p| Item {
-            id: id(p),
-            label: name(p),
-            detail: p.display().to_string(),
-        })
-        .collect();
+    #[cfg(windows)]
+    let vst = {
+        let mut paths = modules();
+        if let Choice::Vst { path, .. } = current
+            && !paths.contains(path)
+        {
+            paths.insert(0, path.clone())
+        }
+        paths
+            .iter()
+            .map(|p| Item {
+                id: id(p),
+                label: name(p),
+                detail: p.display().to_string(),
+            })
+            .collect()
+    };
+    #[cfg(not(windows))]
+    let vst = {
+        let _ = current;
+        Vec::new()
+    };
     let midi = ports::names()
         .into_iter()
         .map(|name| Item {
@@ -143,6 +159,7 @@ pub fn list(current: &Choice) -> Catalog {
         .collect();
     Catalog { vst, midi }
 }
+#[cfg(windows)]
 fn digest(p: &Path) -> Result<String, String> {
     let binary =
         module(p).ok_or("Не найден модуль VST3 x64. Выберите установленный инструмент.")?;
@@ -159,6 +176,11 @@ fn digest(p: &Path) -> Result<String, String> {
     Ok(hash.finalize().to_hex().to_string())
 }
 impl Choice {
+    #[cfg(not(windows))]
+    pub fn file(_: PathBuf) -> Result<Self, String> {
+        Err("VST3 requires Windows".into())
+    }
+    #[cfg(windows)]
     pub fn file(path: PathBuf) -> Result<Self, String> {
         let path = if let Some(part) = path.ancestors().skip(1).find(|a| is_module(a)) {
             part.to_path_buf()
@@ -175,6 +197,7 @@ impl Choice {
         if request == "builtin" {
             return Ok(Self::Builtin);
         }
+        #[cfg(windows)]
         if request.starts_with("vst-")
             && let Some(p) = modules().into_iter().find(|p| id(p) == request)
         {
@@ -192,6 +215,7 @@ impl Choice {
     pub fn id(&self) -> String {
         match self {
             Self::Builtin => "builtin".into(),
+            #[cfg(windows)]
             Self::Vst { path, .. } => id(path),
             Self::Midi { name } => format!("port-{}", key(name)),
         }
@@ -199,13 +223,16 @@ impl Choice {
     pub fn label(&self) -> String {
         match self {
             Self::Builtin => "Встроенное пианино".to_owned(),
+            #[cfg(windows)]
             Self::Vst { path, .. } => name(path),
             Self::Midi { name } => name.clone(),
         }
     }
     pub fn remember(&self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
-        let bytes = secure(serde_json::to_vec(self)?, true)?;
+        let bytes = serde_json::to_vec(self)?;
+        #[cfg(windows)]
+        let bytes = secure(bytes, true)?;
         let tmp = dir.join(format!("instrument.{}.tmp", std::process::id()));
         fs::write(&tmp, bytes)?;
         replace(&tmp, &dir.join("instrument.bin"))
@@ -219,10 +246,11 @@ impl Choice {
         if f.metadata().map_err(|_| unavailable)?.len() > 128 * 1024 {
             return Err(unavailable.into());
         }
-        let data = fs::read(f)
-            .and_then(|b| secure(b, false))
-            .map_err(|_| unavailable)?;
+        let data = fs::read(f).map_err(|_| unavailable)?;
+        #[cfg(windows)]
+        let data = secure(data, false).map_err(|_| unavailable)?;
         let choice: Choice = serde_json::from_slice(&data).map_err(|_| unavailable)?;
+        #[cfg(windows)]
         if let Self::Vst { path, digest: old } = &choice
             && *old != digest(path)?
         {
@@ -234,6 +262,7 @@ impl Choice {
         Ok(choice)
     }
 }
+#[cfg(windows)]
 fn secure(mut data: Vec<u8>, save: bool) -> io::Result<Vec<u8>> {
     let input = CRYPT_INTEGER_BLOB {
         cbData: data.len() as u32,
@@ -278,7 +307,7 @@ fn secure(mut data: Vec<u8>, save: bool) -> io::Result<Vec<u8>> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     #[test]

@@ -10,12 +10,13 @@ pub mod session;
 pub mod store;
 mod tone;
 pub fn run() {
+    #[cfg(windows)]
     if std::env::args_os()
         .nth(1)
         .is_some_and(|s| s == tone::vst::ARG)
     {
         tone::vst::child();
-    } else {
-        desktop::run();
+        return;
     }
+    desktop::run();
 }

@@ -8,6 +8,11 @@ const read = (f) =>
     .trim()
     .replaceAll('\r\n', '\n')
     .replace(/[ \t]+$/gm, '')
+const target =
+  process.argv[2] ??
+  execFileSync('rustc', ['-vV'], { encoding: 'utf8' })
+    .match(/^host: (.+)$/m)[1]
+    .trim()
 const manifest = JSON.parse(
   execFileSync(
     'cargo',
@@ -19,7 +24,7 @@ const manifest = JSON.parse(
       '--manifest-path',
       'src-tauri/Cargo.toml',
       '--filter-platform',
-      'x86_64-pc-windows-msvc',
+      target,
     ],
     { maxBuffer: 32000000, encoding: 'utf8', windowsHide: true }
   )
@@ -51,6 +56,10 @@ for (const p of crates) {
     if (p.name.startsWith('webview2-com')) files = ['licenses/webview2-com.txt']
     else if (p.name === 'selectors')
       files = licenses(dirname(crates.find((c) => c.name === 'cssparser').manifest_path))
+    else if (p.name === 'libappindicator-sys')
+      files = licenses(dirname(crates.find((c) => c.name === 'libappindicator').manifest_path))
+    else if (p.repository === 'https://github.com/madsmtm/objc2') files = ['licenses/objc2.txt']
+    else if (p.name === 'dlopen2_derive') files = ['licenses/dlopen2.txt']
     else if (extra[p.name]) files = ['licenses/' + p.name + '.txt']
   }
   add(
@@ -73,20 +82,22 @@ for (const [dir, p] of Object.entries(npm)) {
     licenses(dir)
   )
 }
-add(
-  'WebView2 SDK 1.0.3800.47 · WebView2Loader',
-  'Microsoft',
-  'https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47',
-  ['licenses/WebView2-LICENSE.txt', 'licenses/WebView2-NOTICE.txt']
-)
-add('NSIS 3.13 · Windows installer', 'NSIS', 'https://nsis.sourceforge.io/', ['licenses/NSIS-3.13.txt'])
+if (target.includes('windows')) {
+  add(
+    'WebView2 SDK 1.0.3800.47 · WebView2Loader',
+    'Microsoft',
+    'https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47',
+    ['licenses/WebView2-LICENSE.txt', 'licenses/WebView2-NOTICE.txt']
+  )
+  add('NSIS 3.13 · Windows installer', 'NSIS', 'https://nsis.sourceforge.io/', ['licenses/NSIS-3.13.txt'])
+}
 const body = [
   'Clefbound · Уведомления сторонних авторов',
   'Clefbound · GNU GPL v3 · https://github.com/Gorbachevvv/Clefbound',
   read('LICENSE'),
   'Модель рук MAOTESTE (MAO_LP3) и четыре карты материала принадлежат автору Clefbound. Модель преобразована из FBX в GLB.',
   'В комплекте также есть отдельные тексты лицензий FreePats (CC0) и Inter (OFL).',
-  'Здесь указаны зависимости сборки под Windows x64, в том числе средства, использованные при компиляции. Одинаковые тексты лицензий объединены. Цифры в скобках отсылают к текстам ниже.',
+  `Здесь указаны зависимости сборки под ${target}, в том числе средства, использованные при компиляции. Одинаковые тексты лицензий объединены. Цифры в скобках отсылают к текстам ниже.`,
   'Исходный код каждой неизменённой зависимости Rust под Mozilla Public License 2.0 доступен по ссылке на её точную версию на crates.io (Download). Воспроизводимая привязка приведена в Cargo.lock.\n',
   ...index,
   '\n\nТЕКСТЫ ЛИЦЕНЗИЙ\n',

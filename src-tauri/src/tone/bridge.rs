@@ -1,24 +1,172 @@
 //! Wait-free, one-writer/one-reader blocks for the optional instrument.
 //! No audio crosses Tauri. A VST child receives *unnamed* handles, duplicated
 //! into that process only. The MIDI worker uses the same queue in-process.
-use serde::{Deserialize, Serialize};
-use std::{
-    io,
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    process::Child,
-    ptr::{self, NonNull},
-    sync::atomic::{
-        AtomicU8, AtomicU32, AtomicU64,
-        Ordering::{Acquire, Relaxed, Release},
-    },
+use std::sync::atomic::{
+    AtomicU8, AtomicU32, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
 };
-use windows_sys::Win32::{
-    Foundation::{
-        DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
-    },
-    System::{Memory::*, Threading::*},
-};
+#[cfg(windows)]
+pub use win::{Handles, Link};
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use serde::{Deserialize, Serialize};
+    use std::{
+        io,
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        process::Child,
+        ptr::{self, NonNull},
+    };
+    use windows_sys::Win32::{
+        Foundation::{
+            DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+        },
+        System::{Memory::*, Threading::*},
+    };
 
+    #[derive(Serialize, Deserialize)]
+    pub struct Handles {
+        map: usize,
+        wake: usize,
+        parent: usize,
+    }
+    pub struct Link {
+        map: OwnedHandle,
+        wake: OwnedHandle,
+        parent: Option<OwnedHandle>,
+        view: NonNull<Memory>,
+        pub vst: bool,
+    }
+    // SAFETY: shared pages contain atomics only. The mapping is stable and owned
+    // until the last Arc is dropped. Windows events and mapping handles are agile.
+    unsafe impl Send for Link {}
+    unsafe impl Sync for Link {}
+    fn own(h: HANDLE) -> io::Result<OwnedHandle> {
+        if h.is_null() || h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: caller transfers a new kernel handle or a DuplicateHandle copy.
+        Ok(unsafe { OwnedHandle::from_raw_handle(h) })
+    }
+    impl Link {
+        pub fn create(vst: bool) -> io::Result<Self> {
+            // SAFETY: anonymous, page-file backed (zeroed, valid atomic storage).
+            unsafe {
+                let map = own(CreateFileMappingW(
+                    INVALID_HANDLE_VALUE,
+                    ptr::null(),
+                    PAGE_READWRITE,
+                    0,
+                    size_of::<Memory>() as u32,
+                    ptr::null(),
+                ))?;
+                let wake = own(CreateEventW(ptr::null(), 0, 0, ptr::null()))?;
+                Self::open(map, wake, None, vst)
+            }
+        }
+        pub fn child(&self, child: &Child) -> io::Result<Handles> {
+            let duplicate = |h: HANDLE, access| -> io::Result<usize> {
+                let mut other = ptr::null_mut();
+                // SAFETY: the target is our own new process blocked on its stdin.
+                let ok = unsafe {
+                    DuplicateHandle(
+                        GetCurrentProcess(),
+                        h,
+                        child.as_raw_handle(),
+                        &mut other,
+                        access,
+                        0,
+                        if access == 0 {
+                            DUPLICATE_SAME_ACCESS
+                        } else {
+                            0
+                        },
+                    )
+                };
+                if ok == 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(other as usize)
+                }
+            };
+            Ok(Handles {
+                map: duplicate(self.map.as_raw_handle(), 0)?,
+                wake: duplicate(self.wake.as_raw_handle(), 0)?,
+                parent: duplicate(unsafe { GetCurrentProcess() }, PROCESS_SYNCHRONIZE)?,
+            })
+        }
+        pub fn receive(h: Handles) -> io::Result<Self> {
+            Self::open(
+                own(h.map as HANDLE)?,
+                own(h.wake as HANDLE)?,
+                Some(own(h.parent as HANDLE)?),
+                true,
+            )
+        }
+        fn open(
+            map: OwnedHandle,
+            wake: OwnedHandle,
+            parent: Option<OwnedHandle>,
+            vst: bool,
+        ) -> io::Result<Self> {
+            // SAFETY: requesting the full struct size makes the OS reject short
+            // mappings. View bases are page aligned. Link::drop unmaps exactly once.
+            let view = unsafe {
+                MapViewOfFile(
+                    map.as_raw_handle(),
+                    FILE_MAP_ALL_ACCESS,
+                    0,
+                    0,
+                    size_of::<Memory>(),
+                )
+            };
+            let view =
+                NonNull::new(view.Value.cast::<Memory>()).ok_or_else(io::Error::last_os_error)?;
+            Ok(Self {
+                map,
+                wake,
+                parent,
+                view,
+                vst,
+            })
+        }
+        pub fn mem(&self) -> &Memory {
+            // SAFETY: see open. Only atomics are accessed via this shared borrow.
+            unsafe { self.view.as_ref() }
+        }
+        pub fn wait(&self, ms: u32) {
+            unsafe {
+                WaitForSingleObject(self.wake.as_raw_handle(), ms);
+            }
+        }
+        pub fn done(&self) -> bool {
+            let m = self.mem();
+            m.exit.load(Acquire) != 0
+                || m.failed.load(Acquire) != 0
+                || self.parent.as_ref().is_some_and(
+                    |p| unsafe { WaitForSingleObject(p.as_raw_handle(), 0) } == WAIT_OBJECT_0,
+                )
+        }
+        pub fn close(&self) {
+            self.mem().exit.store(1, Release);
+            self.signal()
+        }
+        pub(super) fn signal(&self) {
+            unsafe {
+                SetEvent(self.wake.as_raw_handle());
+            }
+        }
+    }
+    impl Drop for Link {
+        fn drop(&mut self) {
+            unsafe {
+                UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {
+                    Value: self.view.as_ptr().cast(),
+                });
+            }
+        }
+    }
+}
 pub const FRAMES: usize = 8192;
 pub const CAP: usize = 1024;
 pub const SLOTS: usize = 16;
@@ -81,6 +229,7 @@ impl Block {
     pub fn gain(&self, bus: usize) -> f32 {
         f32::from_bits(self.gains[bus].load(Relaxed))
     }
+    #[cfg(any(windows, test))]
     pub fn mask(&self) -> u32 {
         self.mask.load(Relaxed)
     }
@@ -93,6 +242,7 @@ impl Block {
             .take(self.count.load(Relaxed) as usize)
             .map(|ev| Event::unpack(ev.load(Relaxed)))
     }
+    #[cfg(any(windows, test))]
     pub fn return_pcm(&self, data: &[f32]) {
         for (dst, s) in self.samples.iter().zip(data) {
             dst.store(s.to_bits(), Relaxed)
@@ -166,139 +316,51 @@ impl Memory {
         };
     }
 }
-#[derive(Serialize, Deserialize)]
-pub struct Handles {
-    map: usize,
-    wake: usize,
-    parent: usize,
-}
+
+// Virtual MIDI lives in-process. Use the same bounded queue as the Windows
+// bridge, with one wake token for the MIDI worker and no process handles.
+#[cfg(not(windows))]
 pub struct Link {
-    map: OwnedHandle,
-    wake: OwnedHandle,
-    parent: Option<OwnedHandle>,
-    view: NonNull<Memory>,
+    memory: Box<Memory>,
+    worker: std::sync::OnceLock<std::thread::Thread>,
     pub vst: bool,
 }
-// SAFETY: shared pages contain atomics only. The mapping is stable and owned
-// until the last Arc is dropped. Windows events and mapping handles are agile.
-unsafe impl Send for Link {}
-unsafe impl Sync for Link {}
-fn own(h: HANDLE) -> io::Result<OwnedHandle> {
-    if h.is_null() || h == INVALID_HANDLE_VALUE {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: caller transfers a new kernel handle or a DuplicateHandle copy.
-    Ok(unsafe { OwnedHandle::from_raw_handle(h) })
-}
+#[cfg(not(windows))]
 impl Link {
-    pub fn create(vst: bool) -> io::Result<Self> {
-        // SAFETY: anonymous, page-file backed (zeroed, valid atomic storage).
-        unsafe {
-            let map = own(CreateFileMappingW(
-                INVALID_HANDLE_VALUE,
-                ptr::null(),
-                PAGE_READWRITE,
-                0,
-                size_of::<Memory>() as u32,
-                ptr::null(),
-            ))?;
-            let wake = own(CreateEventW(ptr::null(), 0, 0, ptr::null()))?;
-            Self::open(map, wake, None, vst)
-        }
-    }
-    pub fn child(&self, child: &Child) -> io::Result<Handles> {
-        let duplicate = |h: HANDLE, access| -> io::Result<usize> {
-            let mut other = ptr::null_mut();
-            // SAFETY: the target is our own new process blocked on its stdin.
-            let ok = unsafe {
-                DuplicateHandle(
-                    GetCurrentProcess(),
-                    h,
-                    child.as_raw_handle(),
-                    &mut other,
-                    access,
-                    0,
-                    if access == 0 {
-                        DUPLICATE_SAME_ACCESS
-                    } else {
-                        0
-                    },
-                )
-            };
-            if ok == 0 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(other as usize)
-            }
-        };
-        Ok(Handles {
-            map: duplicate(self.map.as_raw_handle(), 0)?,
-            wake: duplicate(self.wake.as_raw_handle(), 0)?,
-            parent: duplicate(unsafe { GetCurrentProcess() }, PROCESS_SYNCHRONIZE)?,
-        })
-    }
-    pub fn receive(h: Handles) -> io::Result<Self> {
-        Self::open(
-            own(h.map as HANDLE)?,
-            own(h.wake as HANDLE)?,
-            Some(own(h.parent as HANDLE)?),
-            true,
-        )
-    }
-    fn open(
-        map: OwnedHandle,
-        wake: OwnedHandle,
-        parent: Option<OwnedHandle>,
-        vst: bool,
-    ) -> io::Result<Self> {
-        // SAFETY: requesting the full struct size makes the OS reject short
-        // mappings. View bases are page aligned. Link::drop unmaps exactly once.
-        let view = unsafe {
-            MapViewOfFile(
-                map.as_raw_handle(),
-                FILE_MAP_ALL_ACCESS,
-                0,
-                0,
-                size_of::<Memory>(),
-            )
-        };
-        let view =
-            NonNull::new(view.Value.cast::<Memory>()).ok_or_else(io::Error::last_os_error)?;
+    pub fn create(vst: bool) -> std::io::Result<Self> {
+        // SAFETY: Memory contains only atomic integers. Zero is a valid
+        // initial value for every field. Allocate directly on the heap.
+        let memory = unsafe { Box::<Memory>::new_zeroed().assume_init() };
         Ok(Self {
-            map,
-            wake,
-            parent,
-            view,
+            memory,
+            worker: Default::default(),
             vst,
         })
     }
     pub fn mem(&self) -> &Memory {
-        // SAFETY: see open. Only atomics are accessed via this shared borrow.
-        unsafe { self.view.as_ref() }
+        &self.memory
     }
     pub fn wait(&self, ms: u32) {
-        unsafe {
-            WaitForSingleObject(self.wake.as_raw_handle(), ms);
+        self.worker.get_or_init(std::thread::current);
+        if !self.done() && self.memory.next().is_none() {
+            std::thread::park_timeout(std::time::Duration::from_millis(ms.into()));
+        }
+    }
+    fn signal(&self) {
+        if let Some(thread) = self.worker.get() {
+            thread.unpark()
         }
     }
     pub fn done(&self) -> bool {
-        let m = self.mem();
-        m.exit.load(Acquire) != 0
-            || m.failed.load(Acquire) != 0
-            || self.parent.as_ref().is_some_and(
-                |p| unsafe { WaitForSingleObject(p.as_raw_handle(), 0) } == WAIT_OBJECT_0,
-            )
+        self.memory.exit.load(Acquire) != 0 || self.memory.failed.load(Acquire) != 0
     }
     pub fn close(&self) {
-        self.mem().exit.store(1, Release);
+        self.memory.exit.store(1, Release);
         self.signal()
     }
-    fn signal(&self) {
-        unsafe {
-            SetEvent(self.wake.as_raw_handle());
-        }
-    }
-    // Producer only, on WASAPI. It never waits for a slot, plug-in or lock.
+}
+impl Link {
+    // Producer only, on the audio thread. It never waits for a slot, plug-in or lock.
     pub fn send(&self, block: Request<'_>) -> Option<u64> {
         let m = self.mem();
         let sent = m.sent.load(Relaxed);
@@ -342,14 +404,5 @@ impl Link {
             };
         }
         true
-    }
-}
-impl Drop for Link {
-    fn drop(&mut self) {
-        unsafe {
-            UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {
-                Value: self.view.as_ptr().cast(),
-            });
-        }
     }
 }

@@ -313,7 +313,7 @@
   "ioError": "请检查设置和练习文件的读写权限。",
   "inputError": "MIDI 输入不可用。请关闭占用它的应用。",
   "portError": "请检查虚拟 MIDI 端口，输入和输出应使用不同端口。",
-  "audioError": "请检查 Windows 音频输出和设备连接。",
+  "audioError": "请检查音频输出和设备连接。",
   "asioError": "请检查 ASIO 驱动、采样率和缓冲区大小。",
   "pluginError": "请检查 VST3 x64 乐器的安装和激活。",
   "pluginChanged": "VST3 文件已更改。请重新选择乐器。",

@@ -313,7 +313,7 @@
   "ioError": "Vérifiez l’accès aux réglages et aux fichiers de séance.",
   "inputError": "Entrée MIDI indisponible. Fermez les autres applis MIDI.",
   "portError": "Vérifiez le port MIDI virtuel. Séparez entrée et sortie.",
-  "audioError": "Vérifiez la sortie audio Windows et le branchement.",
+  "audioError": "Vérifiez la sortie audio et le branchement.",
   "asioError": "Vérifiez le pilote ASIO, la fréquence et le tampon.",
   "pluginError": "Vérifiez l’installation et l’activation de l’instrument VST3 x64.",
   "pluginChanged": "Fichier VST3 modifié. Sélectionnez à nouveau l’instrument.",

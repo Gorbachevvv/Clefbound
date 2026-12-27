@@ -181,6 +181,7 @@ export interface Catalog {
   midi: InstrumentItem[]
 }
 export interface Boot {
+  windows: boolean
   portable: boolean
   development: boolean
   loadingTone: boolean

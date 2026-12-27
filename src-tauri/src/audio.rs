@@ -3,8 +3,24 @@
 //! session management and IPC happen on other threads.
 use crate::tone::bridge::{ALL, Link};
 use crate::{model::*, session::*};
+#[cfg(windows)]
 #[path = "audio_driver.rs"]
 pub(crate) mod driver;
+#[cfg(not(windows))]
+pub(crate) mod driver {
+    use super::{AudioStatus, Mono, Output, Path};
+    pub fn names() -> Vec<String> {
+        Vec::new()
+    }
+    pub fn open(
+        bank: &Path,
+        _: &str,
+        mono: Mono,
+        out: Output,
+    ) -> Result<(cpal::Stream, AudioStatus), String> {
+        super::start(bank, mono, out)
+    }
+}
 #[path = "audio_external.rs"]
 mod external;
 use cpal::{
@@ -733,21 +749,25 @@ pub fn start(path: &Path, mono: Mono, out: Output) -> Result<(cpal::Stream, Audi
     let bank = read_bank(path)?;
     let device = cpal::default_host()
         .default_output_device()
-        .ok_or("В Windows не выбрано устройство вывода.")?;
+        .ok_or("Не выбрано устройство вывода звука.")?;
     let name = device
         .description()
         .map(|d| d.to_string())
-        .unwrap_or_else(|_| "WASAPI".into());
+        .unwrap_or_else(|_| cpal::default_host().id().name().into());
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let mut cfg: cpal::StreamConfig = supported.into();
-    cfg.buffer_size = cpal::BufferSize::Fixed(256);
+    cfg.buffer_size = if cfg!(windows) {
+        cpal::BufferSize::Fixed(256)
+    } else {
+        cpal::BufferSize::Default
+    };
     let mixer = Mixer::new(out, cfg.sample_rate, bank)?;
     let play = match supported.sample_format() {
         cpal::SampleFormat::F32 => stream::<f32>(&device, cfg, mixer, mono),
         cpal::SampleFormat::I16 => stream::<i16>(&device, cfg, mixer, mono),
         cpal::SampleFormat::I32 => stream::<i32>(&device, cfg, mixer, mono),
         cpal::SampleFormat::U16 => stream::<u16>(&device, cfg, mixer, mono),
-        _ => Err("Выберите формат звука 16 или 32 бита в Windows.".to_owned()),
+        _ => Err("Выберите формат звука 16 или 32 бита.".to_owned()),
     }?;
     Ok((
         play,

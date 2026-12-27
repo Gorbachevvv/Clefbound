@@ -287,7 +287,9 @@ impl Desktop {
             if let Err(why) = &next
                 && !name.is_empty()
             {
-                self.notify(Notice::Problem(format!("{why} Возвращаем вывод Windows.")));
+                self.notify(Notice::Problem(format!(
+                    "{why} Возвращаем стандартный вывод звука."
+                )));
                 next = open("");
             }
             let (stream, base) = match next {
@@ -345,7 +347,7 @@ impl Desktop {
                 if stream.is_some() && self.audio.status(base.clone()).errors > 0 {
                     name = String::new();
                     self.notify(Notice::Problem(
-                        "Выход звука отключился. Урок на паузе, подключаем устройство Windows."
+                        "Выход звука отключился. Урок на паузе, подключаем устройство вывода."
                             .into(),
                     ));
                     break;
@@ -452,6 +454,7 @@ impl Desktop {
 #[serde(rename_all = "camelCase")]
 struct Boot {
     portable: bool,
+    windows: bool,
     development: bool,
     library: Library,
     loading_tone: bool,
@@ -467,6 +470,7 @@ fn subscribe(d: State<'_, Desktop>, events: Channel<Notice>) -> Boot {
     let s = lock(&d.shared);
     Boot {
         portable: d.portable,
+        windows: cfg!(windows),
         development: cfg!(any(debug_assertions, feature = "test-input")),
         library: s.library.clone(),
         loading_tone: s.loading_tone,
@@ -524,8 +528,7 @@ async fn set_driver(name: String, d: State<'_, Desktop>) -> Result<AudioStatus, 
         }
         if status.driver != name {
             return Err(
-                "Не удалось открыть выбранное устройство. Используется стандартный звук Windows."
-                    .into(),
+                "Не удалось открыть выбранное устройство. Используется стандартный звук.".into(),
             );
         }
         Ok(status)
@@ -542,6 +545,28 @@ struct Page {
     snapshot: Snapshot,
     history: Vec<Summary>,
 }
+#[cfg(not(windows))]
+fn pick_file(
+    parent: &tauri::WebviewWindow,
+    vst: bool,
+    title: &str,
+) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if vst {
+        return Err("VST3 requires Windows".into());
+    }
+    // load_song runs this native dialog on a blocking worker, off the UI thread.
+    parent
+        .dialog()
+        .file()
+        .set_parent(parent)
+        .set_title(title)
+        .add_filter("MIDI", &["mid", "midi"])
+        .blocking_pick_file()
+        .map(|file| file.into_path().map_err(|e| e.to_string()))
+        .transpose()
+}
+#[cfg(windows)]
 fn pick_file(
     parent: &tauri::WebviewWindow,
     vst: bool,
@@ -832,7 +857,7 @@ async fn instrument(
             }
             "test" => {
                 if info.rate == 0 {
-                    return Err("Звук Windows недоступен.".to_owned());
+                    return Err("Звук недоступен.".to_owned());
                 }
                 d.prepare_instrument(&d.rack.current())?;
                 d.rack.editor(tone::bridge::PREVIEW)?;
@@ -1000,7 +1025,10 @@ fn test_event(data: Vec<u8>, d: State<'_, Desktop>) -> f64 {
 }
 
 pub fn run() {
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(windows))]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
         .setup(|app| {
