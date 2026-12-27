@@ -52,7 +52,7 @@ try {
     .getByRole('button', { name: /Две линии|пример|упражнение/i })
     .first()
     .click()
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   await delay(600)
   await take('lesson', true)
   await inject([1])

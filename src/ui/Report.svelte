@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte'
   import { barAt, countNotes, handName } from '../types'
   import { beatLabel } from '../lesson'
   import type { Report, Song, Totals, Summary } from '../types'
@@ -31,47 +32,56 @@
     </td><td>{data.miss}</td><td>{extra ? data.extra : '—'}</td>
   </tr>
 {/snippet}
-<Panel
-  title={countNotes(s.total) ? s.percent + '% нот вовремя' : 'В этом отрезке нет нот выбранной партии'}
-  width={676}
-  {close}
->
+<Panel title={countNotes(s.total) ? t('scoreTitle', { n: s.percent }) : t('emptyPart')} width={676} {close}>
   <p class="hint">
-    {first === last ? 'Такт ' + first : 'Такты ' + first + '–' + last} · {handName[s.part]} · Скорость {s.speed}%
+    {first === last ? t('bar') + ' ' + first : t('bars') + ' ' + first + '–' + last} · {handName(s.part)} · {t(
+      'speed'
+    )}
+    {s.speed}%
   </p>
   {#if empty}
-    <p>Проверьте назначение дорожек или выберите такты, где вступает нужная рука.</p>
+    <p>{t('emptyHelp')}</p>
     <div class="actions">
-      <button class="secondary" onclick={() => run('range')}>Изменить отрезок</button>
-      <button class="primary" onclick={() => run('parts')}>Выбрать партию</button>
+      <button class="secondary" onclick={() => run('range')}>{t('changeRange')}</button>
+      <button class="primary" onclick={() => run('parts')}>{t('choosePart')}</button>
     </div>
   {:else}
     <table>
       <thead>
         <tr>
-          <th scope="col">Партия</th><th scope="col">Вовремя</th><th scope="col">Рано</th><th scope="col">
-            Поздно
-          </th><th scope="col">Пропуск</th><th scope="col">Лишние</th>
+          <th scope="col">{t('part')}</th><th scope="col">{t('hit')}</th><th scope="col">{t('early')}</th><th
+            scope="col"
+          >
+            {t('late')}
+          </th><th scope="col">{t('miss')}</th><th scope="col">{t('extras')}</th>
         </tr>
       </thead>
       <tbody>
-        {@render row('Левая', s.hands[0], false)}
-        {@render row('Правая', s.hands[1], false)}
-        {@render row('Всего', s.total, true)}
+        {@render row(t('left'), s.hands[0], false)}
+        {@render row(t('right'), s.hands[1], false)}
+        {@render row(t('total'), s.total, true)}
       </tbody>
     </table>
     <details>
-      <summary>По тактам и рукам</summary>
+      <summary>{t('byBar')}</summary>
       <div class="bars">
         <table>
           <thead>
-            <tr><th>Такт</th><th>Вовремя</th><th>Рано</th><th>Поздно</th><th>Пропуск</th><th>Лишние</th></tr>
+            <tr>
+              <th>{t('bar')}</th><th>{t('hit')}</th><th>{t('early')}</th><th>{t('late')}</th><th>
+                {t('miss')}
+              </th><th>{t('extras')}</th>
+            </tr>
           </thead>
           <tbody>
             {#each Object.entries(report.bars) as [number, data]}
-              {@render row('Такт ' + (+number + 1), data, true)}
+              {@render row(t('bar') + ' ' + (+number + 1), data, true)}
               {#each report.detail[+number] ?? [] as part, i}
-                {#if countNotes(part)}{@render row(i === 0 ? '　Левая' : '　Правая', part, false)}{/if}
+                {#if countNotes(part)}{@render row(
+                    i === 0 ? '　' + t('left') : '　' + t('right'),
+                    part,
+                    false
+                  )}{/if}
               {/each}
             {/each}
           </tbody>
@@ -79,51 +89,51 @@
       </div>
     </details>
     {#if s.total.extra > 0}<p class="hint">
-        Лишние нажатия отмечены только в общем результате. По MIDI нельзя надёжно определить, какой рукой вы
-        их сыграли.
+        {t('extraHelp')}
       </p>{/if}
     {#if s.streak >= 2}
-      <p class="message">Два удачных прохода подряд. Можно ускориться или выбрать другой отрезок.</p>
+      <p class="message">{t('streak')}</p>
     {:else if s.success}
       <p class="message">
-        Удалось сыграть вовремя не менее 90% нот без лишних нажатий. Повторите ещё раз для закрепления.
+        {t('success')}
       </p>
     {:else if countNotes(s.total)}
       <p class="message">
         {hard < last
-          ? 'Больше всего ошибок в тактах ' + hard + '–' + (hard + 1) + '.'
+          ? t('hardest', { bars: hard + '–' + (hard + 1) })
           : hard < song.bars.length
-            ? 'Повторите такт ' + hard + '. Для разбора добавим следующий такт.'
-            : 'Вернитесь к такту ' + hard + '.'}
+            ? t('hardNext', { n: hard })
+            : t('returnBar', { n: hard })}
       </p>
     {/if}
     {#if s.late}
       <div class="late">
         <span>
-          {handName[s.late[0]]} рука {again ? 'снова ' : ''}опоздала. Такт {s.late[1] + 1}, доля {beatLabel(
-            song,
-            s.late[2]
-          )}.
+          {t(again ? 'lateAgain' : 'lateHand', {
+            hand: handName(s.late[0]),
+            bar: s.late[1] + 1,
+            beat: beatLabel(song, s.late[2]),
+          })}
         </span>
         <button class="secondary" onclick={() => run('lead')}>
-          {s.late[2] === 0 ? 'Начать сначала' : 'Начать за долю'}
+          {s.late[2] === 0 ? t('restart') : t('lead')}
         </button>
       </div>
     {/if}
     <div class="actions">
       <button class={s.success && s.streak === 1 ? 'primary' : 'secondary'} onclick={() => run('repeat')}>
-        Ещё раз
+        {t('again')}
       </button>
       {#if s.streak >= 2 && next}<button class="secondary" onclick={() => run('next')}>
-          Следующий фрагмент
+          {t('nextRange')}
         </button>{/if}
       {#if s.streak >= 2 && s.speed < 150}
         <button class="primary" onclick={() => run('faster')}>
-          Ускорить до {Math.min(150, s.speed + 5)}%
+          {t('faster', { n: Math.min(150, s.speed + 5) })}
         </button>
       {:else if !s.success && countNotes(s.total) > 0}
         <button class="primary" onclick={() => run('study')}>
-          {hard < song.bars.length ? 'Разобрать эти два такта' : 'Разобрать такт'}
+          {hard < song.bars.length ? t('studyTwo') : t('studyBar')}
         </button>
       {/if}
     </div>

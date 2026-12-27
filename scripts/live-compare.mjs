@@ -12,7 +12,7 @@ const { page, inject, size, shot, command } = app
 const click = (s) => page.getByRole('button', { name: s, exact: true }).click()
 const order = []
 try {
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   await inject([1])
   await click('Разбор')
   await click('Играть')

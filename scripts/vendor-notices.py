@@ -9,7 +9,7 @@ folder=root/"licenses"
 folder.mkdir(exist_ok=True)
 m=json.loads((root/".local/crates.json").read_text(encoding="utf-8-sig"))
 sources={}
-names={"alloc-stdlib":["LICENSE","LICENSE.txt","LICENSE.md","LICENSE-BSD"],
+names={"tauri-plugin":["LICENSE-MIT"],"alloc-stdlib":["LICENSE","LICENSE.txt","LICENSE.md","LICENSE-BSD"],
 "com-scrape-types":["LICENSE-MIT","LICENSE-APACHE"],
 "dasp_sample":["LICENSE-MIT","LICENSE-MIT.md","LICENSE_MIT","LICENSE","LICENSE-APACHE"],
 "midly":["UNLICENSE","LICENSE","UNLICENSE.txt","LICENSE.txt"],

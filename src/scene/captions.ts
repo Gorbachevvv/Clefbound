@@ -1,8 +1,7 @@
 import type { Note, NoteNames } from '../types'
-import { clamp, keys, pitchName } from './geometry'
+import { BLACK_KEY_WIDTH, clamp, keys, pitchName } from './geometry'
 
-// Work in key widths. A long label may use free space on either side of
-// its key, but it must not cover an overlapping note in the next column.
+// Work in key widths. Neighbouring strips must not overlap.
 // The two sweeps also handle long bass notes spanning several short ones.
 export function columnSpace(notes: readonly Note[]) {
   const space = new Float32Array(notes.length).fill(2.2)
@@ -40,14 +39,13 @@ export function pitchMetrics(context: CanvasRenderingContext2D, names: NoteNames
 }
 const captionFont = (size: number) => '670 ' + size + 'px Inter, "Segoe UI Symbol", sans-serif'
 
-export function stripWidth(pitch: number, unit: number, space: number, em: number) {
-  const base = unit * (keys[pitch].black ? 0.593 : 0.855)
-  // Keep the distinction between the narrow black and wider white keys.
-  // Relax it only when the syllable would otherwise become illegible.
-  const readable = Math.max(unit * (keys[pitch].black ? 0.8 : 0.94), em * 8.45 + 4)
-  const cap = Math.max(4, Math.min(space * unit - 2, base + 14, readable))
-  const target = Math.min(13, Math.max(9, Math.round(unit * 0.43))) * em + 5
-  return Math.min(cap, Math.max(base, target))
+export function stripWidth(pitch: number, unit: number, space: number) {
+  // Only a black/white pair can be closer than one natural key.
+  // Share the available space in the same proportion as the physical keys.
+  const ratio = keys[pitch].w
+  const room = space * unit - 1.75
+  const cap = space < 0.99 ? (2 * room * ratio) / (1 + BLACK_KEY_WIDTH) : room
+  return Math.max(2, Math.min(cap, unit * 0.92 * ratio))
 }
 
 export function caption(
@@ -66,11 +64,21 @@ export function caption(
   // Avoid shrinking or rotating the lettering while a note passes the strike line.
   const pad = n.pinned || n.conflict ? 3 : 1
   const room = width - 2 * (pad + 0.6)
-  if (height < 7.8 || room < 6) return false
-  const size = clamp(Math.floor(Math.min(unit * 0.5, room / em + 2.3, fullHeight - 2 * pad)), 9, 15)
-  const vertical = room < em * 7 && room >= 10 && fullHeight >= Math.ceil(em * size) + 2 * pad
-  const length = vertical ? Math.ceil(em * Math.min(size, room)) : size
-  if (height < length + (pad - 1) * 2 - 1.2 || (!vertical && room < em * 4.85)) return false
+  if (height < 7.8 || room < 5.5) return false
+  const vertical =
+    (room < em * 7 || (keys[n.pitch].black && room < 14 && label.length > 2)) &&
+    fullHeight >= Math.ceil(em * 6) + 2 * pad
+  // On a very short accidental there is no room to rotate the text.
+  // Use the full inner width, leaving the outline of pinned notes intact.
+  const compact = !vertical && room < em * 4.85
+  const textWidth = compact ? width - 2 * (pad - 0.6) : room
+  const size = vertical
+    ? clamp(Math.floor(Math.min(room + 1.5, (fullHeight - 2 * pad) / em)), 7, 13)
+    : compact
+      ? 8
+      : clamp(Math.floor(Math.min(unit * 0.5, room / em + 2.3, fullHeight - 2 * pad)), 9, 15)
+  const length = vertical ? Math.min(Math.ceil(em * Math.min(size, room)), fullHeight - 2 * pad) : size
+  if (height < length + (pad - 1) * 2 - 1.2 || (compact && textWidth < em * 3.8)) return false
   const y = end - Math.min(height / 2, length / 2 + pad + 2.5)
   if (y < length * 0.5) return false
   c.fillStyle = faint ? '#f2f2eb' : '#20272f'
@@ -83,6 +91,6 @@ export function caption(
     c.rotate(-Math.PI / 2)
     c.fillText(label, 0, 0.4, length)
     c.restore()
-  } else c.fillText(label, x, y + (size < 12 ? 0.05 : 0.4), room)
+  } else c.fillText(label, x, y + (size < 12 ? 0.05 : 0.4), textWidth)
   return true
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte'
   import { X } from '@lucide/svelte'
   import { onMount, getContext, untrack } from 'svelte'
   import type { Snippet } from 'svelte'
@@ -122,7 +123,7 @@
 >
   <div class="top">
     <h2 id="dialog-title">{title}</h2>
-    <button class="icon" title="Закрыть" aria-label="Закрыть" onclick={close}><X size={20} /></button>
+    <button class="icon" title={t('close')} aria-label={t('close')} onclick={close}><X size={20} /></button>
   </div>
   <div class="body">{@render children()}</div>
 </dialog>

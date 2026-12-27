@@ -103,7 +103,7 @@ async function actions({ page, size, snap, opts, btn, click, title, esc, take, s
   await click('Закрыть')
   await page.keyboard.press('Control+o')
   console.log(selectFile(stressFile()))
-  await page.locator('canvas').first().waitFor()
+  await page.locator('.field canvas').first().waitFor()
   const file = page.locator('header .file')
   assert.match(await file.innerText(), /Плотный фрагмент для проверки/)
   assert.match(await file.getAttribute('title'), /длинного названия/)
@@ -217,7 +217,7 @@ async function actions({ page, size, snap, opts, btn, click, title, esc, take, s
 }
 async function restored({ page, opts, snap, take, until, esc, title, click }) {
   await page.getByRole('button', { name: /Продолжить/ }).click()
-  await page.locator('canvas').first().waitFor()
+  await page.locator('.field canvas').first().waitFor()
   assert.deepEqual(await opts(), report.bookmark.practice)
   assert(Math.abs((await snap()).pos - report.bookmark.pos) < 0.001)
   await take('restored')
@@ -256,7 +256,7 @@ if (!process.argv.includes('--actions-only'))
       label,
       { ...isolated('dpi'), scale, file: stressFile() },
       async ({ page, size, click, title, inject, take, until, snap, opts }) => {
-        await page.locator('canvas').first().waitFor()
+        await page.locator('.field canvas').first().waitFor()
         await inject([1])
         const list = (report[label] = [])
         const verify = async () => {

@@ -128,9 +128,15 @@ const launch = async (second) => {
     sess.instrument = (await command('instrument_status')).id
     assert.equal(sess.instrument, 'builtin')
     if (!second) {
+      const keys = await page.locator('.keys').boundingBox()
+      await page.mouse.move(keys.x + (keys.width * 23.5) / 52, keys.y + keys.height - 44)
+      await page.mouse.down()
+      await page.locator('.midi').getByText('До4', { exact: true }).waitFor()
+      await page.mouse.up()
+      await page.locator('.midi').getByText(/Нажмите клавишу/).waitFor()
       await click('Открыть MIDI')
       sess.dialog = selectFile(file)
-      await page.waitForSelector('canvas')
+      await page.waitForSelector('.field canvas')
       await delay(630)
       await page.evaluate(() => {
         window.auditDraws = 0

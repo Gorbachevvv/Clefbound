@@ -78,6 +78,8 @@ pub enum NoteNames {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
+    pub language: String,
+    pub auto_update: bool,
     pub device: String,
     pub monitor: bool,
     pub sample: f32,
@@ -94,6 +96,8 @@ pub struct Preferences {
     pub digits: bool,
     pub effects: bool,
     pub guides: bool,
+    pub black_key_lanes: bool,
+    pub pedal_marks: bool,
     pub opacity: f64,
     pub note_names: NoteNames,
     pub show_note_names: bool,
@@ -103,6 +107,8 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            language: String::new(),
+            auto_update: true,
             device: String::new(),
             monitor: false,
             sample: 0.76,
@@ -119,6 +125,8 @@ impl Default for Preferences {
             digits: true,
             effects: true,
             guides: true,
+            black_key_lanes: true,
+            pedal_marks: true,
             opacity: 0.65,
             note_names: NoteNames::default(),
             show_note_names: true,

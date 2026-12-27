@@ -26,6 +26,12 @@ pub const NOTE: u8 = 0;
 pub const PEDAL: u8 = 1;
 pub const CLEAR: u8 = 2;
 pub const ALL: u8 = 3;
+// One outstanding editor command. The UI thread acknowledges it by
+// publishing IDLE only after the view and all three voices are up to date.
+pub const IDLE: u32 = 0;
+pub const OPEN: u32 = 1;
+pub const APPLY: u32 = 2;
+pub const PREVIEW: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event {

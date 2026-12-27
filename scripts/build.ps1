@@ -27,6 +27,8 @@ try {
   if (-not ((& rustc.exe -vV) -match 'host: x86_64-pc-windows-msvc')) {
     throw 'Use an x86_64-pc-windows-msvc Rust host.'
   }
+  $python = if ($env:GITHUB_ACTIONS) { 'python.exe' } else { 'py.exe' }
+  Invoke-BuildStep $python @('scripts/package.py','--check-version')
   if (-not $UseExistingNodeModules) {
     Invoke-BuildStep npm.cmd @('ci','--no-fund','--no-audit')
   }
@@ -39,7 +41,7 @@ try {
   Invoke-BuildStep cargo.exe (@('clippy','--locked','--all-targets','--features','test-input') + $manifest + @('--','-D','warnings'))
   if (-not $CheckOnly) {
     Invoke-BuildStep node.exe @('scripts/notices.mjs')
-    Invoke-BuildStep py.exe @('-3','scripts/package.py','--guide')
+    Invoke-BuildStep $python @('scripts/package.py','--guide')
     # Keep absolute build paths from the project-local Cargo registry out of the shipped EXE.
     $previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
     try {
@@ -47,7 +49,7 @@ try {
       $env:CARGO_ENCODED_RUSTFLAGS = (@($flags | Where-Object { $_ }) + "--remap-path-prefix=$Root=.") -join [char]31
       Invoke-BuildStep npm.cmd @('run','tauri','--','build','--ci','--bundles','nsis','--','--locked')
     } finally { $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags }
-    Invoke-BuildStep py.exe @('-3','scripts/package.py')
+    Invoke-BuildStep $python @('scripts/package.py')
     Write-Host "Release files -> $Root\out"
   }
 } finally { Pop-Location }

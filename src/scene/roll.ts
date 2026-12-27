@@ -1,8 +1,19 @@
+import { t } from '../i18n.svelte'
 import * as T from 'three'
 import { Batch, rgb } from './batch'
-import { HandPlan, coordinateHands, WHITE_DEPTH, BLACK_DEPTH } from './plan'
+import { Piano, pianoRenderer, cream, white, ink } from './piano'
+import { HandPlan, coordinateHands, WHITE_DEPTH } from './plan'
 import type { HandState } from './plan'
 import { caption, columnSpace, pitchMetrics, stripWidth } from './captions'
+import {
+  drawPedals,
+  pedalCues,
+  pedalHint,
+  pedalMarks,
+  type Obstacle,
+  type PedalCue,
+  type PedalMark,
+} from './pedal'
 import { Hands } from './hands'
 import {
   clamp,
@@ -14,40 +25,19 @@ import {
   labelY,
   barLabelX,
   LOOK_AHEAD,
-  noteName,
 } from './geometry'
 import type { View } from './geometry'
-import type { Note, Part, Prefs, Practice, Song, Snapshot } from '../types'
+import type { Note, Prefs, Practice, Song, Snapshot } from '../types'
 import { upper } from '../types'
 import type { Sync } from '../bridge'
 
 const noteAt = (n: Note) => n.start
 const beatAt = (n: { at: number }) => n.at
 const tailColor = rgb('#a4aaa9'),
-  smoke = rgb('#91979f'),
-  ink = rgb('#101114'),
   cut = rgb('#283039')
 const barColor = rgb('#515358'),
-  grid = rgb('#323437'),
-  cream = rgb('#d5cfc4'),
-  white = rgb('#ffffff')
+  grid = rgb('#323437')
 const marks = ['', '1', '2', '3', '4', '5']
-function palette() {
-  const style = getComputedStyle(document.documentElement)
-  const color = (key: string) => style.getPropertyValue('--' + key).trim()
-  const left = color('left'),
-    right = color('right'),
-    ivory = color('ivory')
-  return {
-    field: color('field'),
-    ivory: rgb(ivory),
-    ebony: rgb(color('ebony')),
-    parts: { left: rgb(left), right: rgb(right), auto: smoke, off: smoke, back: smoke },
-    alert: rgb(color('error')),
-    hall: rgb('#212326'),
-    text: { left, right, auto: ivory, off: ivory, back: ivory },
-  }
-}
 interface Link {
   at: number
   low: number
@@ -96,80 +86,24 @@ function lowerEnd(list: Float64Array, x: number) {
   return lo
 }
 
-// A cached strip in the keybed pass. The HUD is above the hands and is
-// reserved for feedback, fingering and score captions.
-class OctaveLabels {
-  private canvas = document.createElement('canvas')
-  private map = new T.CanvasTexture(this.canvas)
-  private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2)
-  private quad = new T.Mesh(
-    new T.PlaneGeometry(2, 2),
-    new T.MeshBasicMaterial({ map: this.map, transparent: true, depthTest: false, depthWrite: false })
-  )
-  private cached = ''
-
-  constructor() {
-    this.camera.position.z = 1
-    this.map.colorSpace = T.SRGBColorSpace
-    this.map.generateMipmaps = false
-    this.map.minFilter = T.LinearFilter
-  }
-  invalidate() {
-    this.cached = ''
-  }
-  draw(renderer: T.WebGLRenderer, p: ReturnType<typeof projection>, names: Prefs['noteNames'], dpr: number) {
-    const { width, height, first, unit } = p
-    const key = [width, first, unit, names, dpr].join('/')
-    const strip = 22
-    if (key !== this.cached) {
-      this.canvas.width = Math.floor(width * dpr)
-      this.canvas.height = Math.round(strip * dpr)
-      const ctx = this.canvas.getContext('2d')!
-      ctx.scale(this.canvas.width / width, this.canvas.height / strip)
-      ctx.fillStyle = '#55585c'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      const size = clamp(Math.floor(unit * (names === 'letters' ? 0.52 : 0.43)), 10, 14)
-      ctx.font = '610 ' + size + 'px Inter, sans-serif'
-      for (let k = 24; k <= 108; k += 12)
-        ctx.fillText(noteName(k, names), p.x(k), strip / 2, unit - 3)
-      this.map.needsUpdate = true
-      this.cached = key
-    }
-    renderer.setViewport(0, p.inset + 0.24 * p.sy, width, strip)
-    renderer.render(this.quad, this.camera)
-    renderer.setViewport(0, 0, width, height)
-  }
-  dispose() {
-    this.map.dispose()
-    this.quad.geometry.dispose()
-    this.quad.material.dispose()
-  }
-}
-
 export class Roll {
-  private octaves = new OctaveLabels()
+  private piano = new Piano()
   private renderer: T.WebGLRenderer
   private labels: CanvasRenderingContext2D
   private batch = new Batch()
   readonly hands = new Hands()
   private p = projection(1280, 612, fullView())
-  private palette = palette()
+  private palette = this.piano.palette
   private left: HandPlan
   private right: HandPlan
   private joins: Link[]
+  private pedals: PedalCue[]
+  private marks: PedalMark[] = []
+  private edge: Obstacle[] = []
   private ends: Float64Array
   private clearance: Float32Array
   private metrics: ReturnType<typeof pitchMetrics>
   private needSize = true
-  private pressure = new Float32Array(128)
-  private pending = new Uint8Array(128)
-  private colors: Part[] = Array(128).fill('auto')
-  private liveStart = new Float64Array(128).fill(-1e9)
-  private liveEnd = new Float64Array(128).fill(-1e9)
-  private live = new Uint8Array(128)
-  private flashes = new Float64Array(128).fill(-1e9)
-  private error = new Float64Array(128).fill(-1e9)
   private markerX = new Float32Array(16)
   private markerY = new Float32Array(16)
   private markCount = 0
@@ -203,17 +137,12 @@ export class Roll {
     private sync: Sync,
     private problem: (reason: string) => void
   ) {
-    this.renderer = new T.WebGLRenderer({
-      canvas,
-      alpha: false,
-      antialias: false,
-      powerPreference: 'high-performance',
-    })
-    this.renderer.autoClear = false
+    this.renderer = pianoRenderer(canvas)
     this.labels = this.hud.getContext('2d', { alpha: true })!
     this.left = new HandPlan(song, 'left')
     this.right = new HandPlan(song, 'right')
     this.joins = links(song)
+    this.pedals = pedalCues(song)
     this.ends = tails(song)
     this.clearance = columnSpace(song.notes)
     this.metrics = pitchMetrics(this.labels, prefs.noteNames)
@@ -225,10 +154,10 @@ export class Roll {
     void this.hands
       .load()
       .then(() => this.refresh())
-      .catch(() => this.problem('Не удалось загрузить модель кистей. Проверьте установку приложения.'))
+      .catch(() => this.problem(t('assetError')))
     void document.fonts.ready.then(() => {
       if (this.disposed) return
-      this.octaves.invalidate()
+      this.piano.octaves.invalidate()
       this.metrics = pitchMetrics(this.labels, this.prefs.noteNames)
       this.refresh()
     })
@@ -239,38 +168,25 @@ export class Roll {
   onRange(cb: (v: View) => void) {
     this.rangeHook = cb
   }
+  private get showHands() {
+    return this.prefs.hands && this.opts.mode !== 'timed'
+  }
   update(state: Snapshot, prefs: Prefs, opts: Practice) {
     const changed = state.pass !== this.state.pass
-    if (prefs.hands !== this.prefs.hands) this.needSize = true
-    if (prefs.noteNames !== this.prefs.noteNames) this.metrics = pitchMetrics(this.labels, prefs.noteNames)
+    const hadHands = this.showHands
+    if (prefs.noteNames !== this.prefs.noteNames || prefs.language !== this.prefs.language)
+      this.metrics = pitchMetrics(this.labels, prefs.noteNames)
     this.prefs = prefs
     this.opts = opts
-    if (changed) {
-      this.liveStart.fill(-1e9)
-      this.liveEnd.fill(-1e9)
-      this.flashes.fill(-1e9)
-      this.error.fill(-1e9)
-      this.live.fill(0)
-    }
+    if (hadHands !== this.showHands) this.needSize = true
+    if (changed) this.piano.reset()
     const fb = state.feedback
-    let transitioning = false
-    for (let i = 21; i <= 108; i++) {
-      const held = state.held.includes(i)
-      if (held && !this.live[i]) {
-        this.liveStart[i] = fb?.pitch === i ? fb.wall : state.wall
-        transitioning = true
-      }
-      if (!held && this.live[i]) {
-        this.liveEnd[i] = state.wall
-        transitioning = true
-      }
-      this.live[i] = Number(held)
-    }
-    if (transitioning) this.until = Math.max(this.until, performance.now() + 105)
+    if (this.piano.update(state.held, state.wall, fb))
+      this.until = Math.max(this.until, performance.now() + 135)
     if (fb && fb.wall > this.lastFeedback) {
       this.lastFeedback = fb.wall
-      if (fb.grade === 'extra') this.error[fb.pitch] = fb.wall
-      else this.flashes[fb.pitch] = fb.wall
+      if (fb.grade === 'extra') this.piano.error[fb.pitch] = fb.wall
+      else this.piano.flashes[fb.pitch] = fb.wall
       this.until = Math.max(this.until, performance.now() + 360)
     }
     this.state = state
@@ -280,6 +196,7 @@ export class Roll {
     this.left = new HandPlan(this.song, 'left')
     this.right = new HandPlan(this.song, 'right')
     this.joins = links(this.song)
+    this.pedals = pedalCues(this.song)
     this.clearance = columnSpace(this.song.notes)
     this.refresh()
   }
@@ -301,7 +218,7 @@ export class Roll {
       h = Math.max(this.canvas.clientHeight, 1)
     const dpr = window.devicePixelRatio || 1
     this.needSize = false
-    this.p = projection(w, h, this.v, this.prefs.hands)
+    this.p = projection(w, h, this.v, this.showHands)
     this.rangeHook?.({ first: this.p.first, count: this.p.count })
     // Resize and repaint both layers within a single frame, even when paused.
     if (
@@ -315,7 +232,7 @@ export class Roll {
       this.hud.height = this.canvas.height
       this.labels.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
-    this.hands.resize(this.p, dpr)
+    if (this.showHands) this.hands.resize(this.p, dpr)
   }
   refresh() {
     if (this.disposed) return
@@ -346,13 +263,13 @@ export class Roll {
   }
   private keyData(pos: number, wall: number) {
     const { state: s, opts, song } = this
-    this.pressure.fill(0)
-    this.pending.fill(0)
-    this.colors.fill('auto')
+    this.piano.pressure.fill(0)
+    this.piano.pending.fill(0)
+    this.piano.colors.fill('auto')
     const waiting =
       this.scrubPosition === null && opts.mode === 'study' && s.group !== null && Math.abs(s.group - pos) < 36
     const counting = this.scrubPosition === null && s.rate > 0 && wall + this.prefs.visualOffset < s.epoch
-    if (waiting) for (const k of s.expected) if (!s.done.includes(k)) this.pending[k] = 1
+    if (waiting) for (const k of s.expected) if (!s.done.includes(k)) this.piano.pending[k] = 1
     const first = lowerEnd(this.ends, pos - 90)
     const notes = song.notes
     for (let i = first; i < notes.length; i++) {
@@ -368,11 +285,11 @@ export class Roll {
           (opts.mode === 'timed' &&
             n.start - pos < 30 &&
             pos < n.end &&
-            !this.live[k] &&
-            wall - this.flashes[k] > 100))
-      if (hover || (counting && Math.abs(pos - n.start) < 27)) this.pending[k] = 1
-      if (this.pending[k]) {
-        this.colors[k] = n.part
+            !this.piano.live[k] &&
+            wall - this.piano.flashes[k] > 100))
+      if (hover || (counting && Math.abs(pos - n.start) < 27)) this.piano.pending[k] = 1
+      if (this.piano.pending[k]) {
+        this.piano.colors[k] = n.part
         continue
       }
       const release = (n.part === 'left' ? this.left : this.right).releases[n.id] || n.end
@@ -380,22 +297,16 @@ export class Roll {
       if ((s.phase === 'paused' || this.scrubPosition !== null) && pos === n.start && opts.mode === 'show')
         push = 1
       if (student) {
-        this.colors[k] = n.part
+        this.piano.colors[k] = n.part
         push = waiting && s.done.includes(k) ? 1 : 0
       }
-      if (push > this.pressure[k]) {
-        this.colors[k] = n.part
-        this.pressure[k] = push
+      if (push > this.piano.pressure[k]) {
+        this.piano.colors[k] = n.part
+        this.piano.pressure[k] = push
       }
     }
-    for (let k = 21; k <= 108; k++) {
-      const live = this.live[k]
-        ? Math.max(0.45, ease((wall - this.liveStart[k]) / 23))
-        : 1 - ease((wall - this.liveEnd[k]) / 61)
-      const hit = 0.75 * (1 - ease((wall - this.flashes[k] - 65) / 50))
-      this.pressure[k] = Math.max(this.pressure[k], live, hit)
-      if (s.done.includes(k) && waiting) this.pressure[k] = 1
-    }
+    this.piano.applyLive(wall)
+    if (waiting) for (const k of s.done) this.piano.pressure[k] = 1
   }
   draw(wall: number) {
     const p = this.p,
@@ -419,6 +330,18 @@ export class Roll {
     const limit = pos + LOOK_AHEAD + 100
     this.startIdx = lowerEnd(this.ends, pos - 35)
     this.endIdx = upper(this.song.notes, limit, noteAt)
+    const showPedals = prefs.pedalMarks && this.pedals.length > 0
+    this.edge.length = 0
+    this.marks.length = 0
+    if (prefs.blackKeyLanes) {
+      for (const key of keyboard) {
+        if (!key.black) continue
+        const x = p.x(key.pitch)
+        if (x < -unit || x > w + unit) continue
+        const width = key.w * unit
+        b.rect(x - width / 2, 0, width, y, ink, 0, 0.86)
+      }
+    }
     for (let k = 24; k <= 108; k += 12) {
       const x = p.x(k) - unit * 0.5
       b.rect(x, 0, 1, y, grid, 0, 0.78)
@@ -448,6 +371,7 @@ export class Roll {
         this.strip
       )
       if (x !== null) {
+        if (showPedals) this.edge.push({ left: x - 24, right: x + 24, top: yy - 25, bottom: yy - 3 })
         this.text(label, x, yy - 14, '#adb1b7', 14)
         previousLabel = yy
       }
@@ -482,6 +406,8 @@ export class Roll {
       const top = Math.max(-12, y - (n.end - pos) * scale + gap)
       const size = end - top
       if (size <= 0) continue
+      if (showPedals && (x + ww / 2 > w - 170 || x - ww / 2 < 125))
+        this.edge.push({ left: x - ww / 2, right: x + ww / 2, top, bottom: end })
       const faint =
         (opts.preview !== null ? n.lane !== opts.preview : opts.hand !== 'auto' && opts.hand !== n.part) ||
         n.part === 'back'
@@ -492,7 +418,7 @@ export class Roll {
       const guidePad =
         this.scrubPosition === null &&
         prefs.guides &&
-        this.pending[k] &&
+        this.piano.pending[k] &&
         s.done.length &&
         s.phase === 'waiting' &&
         end >= y - 4
@@ -529,66 +455,28 @@ export class Roll {
       }
       if (n.conflict && size > 36 && ww > 10) this.text('!', x, top + 9, '#432319', 12, 760)
     }
+    if (showPedals) {
+      const rate = this.scrubPosition === null && s.phase === 'playing' ? s.rate : 0
+      this.marks = pedalMarks(this.pedals, pos, p, rate, this.edge)
+      drawPedals(c, this.marks)
+    }
     c.restore()
     if (this.scrubPosition === null && prefs.guides && s.done.length > 0 && s.phase === 'waiting') {
       for (const k of s.expected)
-        if (this.pending[k]) {
+        if (this.piano.pending[k]) {
           const x = p.x(k)
           b.rect(x - 8, y - 9, 16, 8, ink, 4)
           b.rect(x - 6, y - 7, 12, 4, white, 2)
         }
     }
-    b.rect(0, y, w, p.board, colors.hall)
-    const L = WHITE_DEPTH * p.sy
-    b.rect(0, y + L, w, 9, ink)
-    for (let i = 0; i < keyboard.length; i++) {
-      const key = keyboard[i],
-        k = key.pitch,
-        x = p.x(k),
-        black = key.black
-      if (x < -unit || x > w + unit) continue
-      const press = this.pressure[k]
-      const wrong = wall - this.error[k] < 275
-      const part = this.colors[k]
-      const tint = wrong ? colors.alert : colors.parts[part]
-      const ww = unit * key.w - (black ? 0 : 1.22)
-      const depth = (black ? BLACK_DEPTH : WHITE_DEPTH) * p.sy
-      const travel = press * (black ? 0.134 : 0.187) * p.sy
-      const left = x - ww / 2,
-        edge = (black ? 0.29 : 0.24) * p.sy
-      if (black) b.rect(left + 0.6, y, ww + 1.9, depth + 1, ink, 3, 0.4)
-      b.rect(left, y, ww, depth, black ? ink : cream, black ? 3 : 2)
-      b.rect(
-        left,
-        y,
-        ww,
-        depth - edge + travel,
-        black ? colors.ebony : colors.ivory,
-        black ? 3 : 2,
-        1,
-        0,
-        black ? 2 : 1
-      )
-      if (press > 0.005 || wrong) {
-        b.rect(left, y, ww, depth - edge + travel, tint, 2, wrong ? 0.97 : Math.min(1, 0.24 + press * 0.68))
-        if (black) b.rect(left, y, ww, depth - edge + travel, ink, 2, 0.61, 1.3)
-        if (prefs.effects) b.rect(left - 1, y - 2, ww + 2, 3, white, 1.5, 0.4 * press)
-      }
-      if (this.pending[k]) {
-        const hintWidth = black ? ww - 2 : ww * 0.72
-        const a = black ? y + 2 : y + BLACK_DEPTH * p.sy + 4
-        const outline = part === 'left' ? rgbLeft : rgbRight
-        b.rect(x - hintWidth / 2, a, hintWidth, depth - edge - (a - y) - 3, black ? tint : outline, 4, 1, 2.6)
-        b.rect(x - unit * 0.39, y - 4, unit * 0.78, 4, tint, 1.5)
-      }
-      if (wrong) this.text('×', x, y + 14, '#291e1a', clamp(unit * 0.6, 14, 20), 770)
-    }
-    b.draw(this.renderer, w, h)
-    this.octaves.draw(this.renderer, p, prefs.noteNames, this.dpr)
-    const left = this.left.sample(pos, this.pressure, this.pending),
-      right = this.right.sample(pos, this.pressure, this.pending)
+    this.piano.draw(this.renderer, b, p, prefs, this.dpr, wall, (x) =>
+      this.text('×', x, y + 14, '#291e1a', clamp(unit * 0.6, 14, 20), 770)
+    )
+    if (!this.showHands && !prefs.digits) return
+    const left = this.left.sample(pos, this.piano.pressure, this.piano.pending),
+      right = this.right.sample(pos, this.piano.pressure, this.piano.pending)
     coordinateHands(left, right)
-    if (prefs.hands)
+    if (this.showHands)
       this.hands.draw(this.renderer, p, left, right, prefs.opacity, prefs.effects && !this.reduced.matches)
     if (prefs.digits) {
       this.markCount = 0
@@ -608,17 +496,17 @@ export class Roll {
         const tip = hand.fingers[f],
           n = tip.note
         if (!n || (this.opts.preview !== null && n.lane !== this.opts.preview)) continue
-        if (!tip.active && tip.amount < 0.65 && !this.pending[n.pitch]) continue
-        if (priority !== Number(!tip.active && !this.pending[n.pitch])) continue
+        if (!tip.active && tip.amount < 0.65 && !this.piano.pending[n.pitch]) continue
+        if (priority !== Number(!tip.active && !this.piano.pending[n.pitch])) continue
         const center = (tip.x * sign - p.first) * p.unit
         if (center < 0 || center > p.width) continue
         const x = clamp(center, rad + 1.5, p.width - rad - 1.5)
         let y = p.strike + tip.z * p.sy
         let bottom = p.strike + WHITE_DEPTH * p.sy - rad
-        if (n.pitch % 12 === 0 && !this.pressure[n.pitch] && !this.pending[n.pitch]) {
+        if (n.pitch % 12 === 0 && !this.piano.pressure[n.pitch] && !this.piano.pending[n.pitch]) {
           bottom = p.strike + (WHITE_DEPTH - 0.24) * p.sy - 22 - rad
         }
-        const near = this.pending[n.pitch] || Math.abs(n.start - pos) < 50
+        const near = this.piano.pending[n.pitch] || Math.abs(n.start - pos) < 50
         y = labelY(
           x,
           y,
@@ -681,23 +569,33 @@ export class Roll {
   }
   private strip = (i: number) => {
     const n = this.song.notes[i]
-    return stripWidth(n.pitch, this.p.unit, this.clearance[i], this.captionFor(n).em)
+    return stripWidth(n.pitch, this.p.unit, this.clearance[i])
+  }
+  pedalHint(x: number, y: number) {
+    return pedalHint(this.marks, x, y)
+  }
+  // Place the count once per entrance. Prefer a nearby gap to covering a note.
+  countOffset(y: number, radius: number) {
+    const p = this.p
+    const obstacles = []
+    for (let i = this.startIdx; i < this.endIdx; i++) {
+      const n = this.song.notes[i]
+      if (n.part === 'off') continue
+      const top = p.strike - (n.end - this.pos) * this.msToPx
+      const bottom = p.strike - (n.start - this.pos) * this.msToPx
+      if (bottom < y - radius || top > y + radius) continue
+      obstacles.push({ x: p.x(n.pitch) - p.width / 2, clearance: radius + this.strip(i) / 2 + 8 })
+    }
+    for (let distance = 0; distance <= p.width * 0.15; distance += 8) {
+      for (const dx of [distance, -distance]) {
+        if (obstacles.every((n) => Math.abs(dx - n.x) >= n.clearance)) return dx
+      }
+    }
+    return 0
   }
   hit(x: number, y: number): Note | undefined {
     const p = this.p
-    if (y > p.height - p.inset) return
-    if (y >= p.strike) {
-      const black = y < p.strike + BLACK_DEPTH * p.sy
-      const q = x / p.unit + p.first
-      const key =
-        keyboard.find((k) => k.black && black && Math.abs(k.x - q) <= k.w / 2) ??
-        keyboard.find((k) => !k.black && Math.abs(k.x - q) <= 0.5)
-      for (let i = this.startIdx; i < this.endIdx; i++) {
-        const n = this.song.notes[i]
-        if (n.pitch === key?.pitch && n.end >= this.pos && n.part !== 'off') return n
-      }
-      return
-    }
+    if (y >= p.strike) return
     const time = this.pos + (p.strike - y) / this.msToPx
     for (let i = this.endIdx - 1; i >= this.startIdx; i--) {
       const n = this.song.notes[i],
@@ -719,9 +617,7 @@ export class Roll {
     document.removeEventListener('visibilitychange', this.wake)
     this.hands.dispose()
     this.batch.dispose()
-    this.octaves.dispose()
+    this.piano.dispose()
     this.renderer.dispose()
   }
 }
-const rgbLeft = rgb('#476653'),
-  rgbRight = rgb('#385a7b')

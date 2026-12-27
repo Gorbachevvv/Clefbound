@@ -131,6 +131,21 @@ await section(async ({ app, page, status, command, btn, press, until, audio, go,
   await press('Применить и закрыть')
   data.edited = await until((s) => !s.opened && s.saved)
   assert(!data.edited.problem)
+  // Both ways of closing must detach the view and apply all three voices.
+  // Re-open without reloading the plug-in, and audition the current edit.
+  await press('Окно плагина')
+  await until((s) => s.opened && !s.editorBusy && !s.saved)
+  const before = await status()
+  await press('Проверить звук')
+  await until((s) => s.attacks[0] > before.attacks[0] && s.lastAudio > before.lastAudio)
+  await until((s) => s.opened && !s.editorBusy && s.held === 0)
+  execFileSync('py.exe', ['-3.13', 'scripts/window.py', String(pid), 'close'], { windowsHide: true })
+  data.nativeClose = await until((s) => !s.opened && !s.editorBusy && s.saved)
+  assert(!data.nativeClose.problem)
+  await press('Окно плагина')
+  await until((s) => s.opened && !s.editorBusy)
+  await press('Применить и закрыть')
+  await until((s) => !s.opened && !s.editorBusy && s.saved && !s.problem)
   await press('MIDI и звук')
   if (driver) {
     await page.getByLabel('Выход ПК', { exact: true }).selectOption(driver)
@@ -168,7 +183,7 @@ await section(async ({ app, page, status, command, btn, press, until, audio, go,
     await page.getByLabel(name, { exact: true }).press('Home')
   await esc()
   await page.getByRole('button', { name: /Две линии/ }).click()
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
 })
 const dir = resolve(local, 'userdata', 'Instruments')
 const states = readdirSync(dir).filter((p) => p.endsWith('.state'))
@@ -181,7 +196,7 @@ await section(async ({ app, page, status, command, action, until, audio, go, pre
   console.log('restore and loop')
   data.restored = await until((s) => s.id === data.loaded.id && s.saved && !s.loading, 35000)
   await page.getByRole('button', { name: /Продолжить/ }).click()
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   const practice = {
     mode: 'show',
     hand: 'auto',

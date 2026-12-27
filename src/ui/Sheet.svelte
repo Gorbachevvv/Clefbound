@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import { barAt, type Song, type Part } from '../types'
   import { Notation } from '../sheet/notation'
@@ -95,7 +96,7 @@
 
 <div class={['score', { light }]}>
   {#if failed}
-    <span role="alert">Не удалось загрузить нотный шрифт. Проверьте установку Clefbound.</span>
+    <span role="alert">{t('assetError')}</span>
   {:else}
     <div class="measure" bind:this={active}></div>
     <div class="cursor" bind:this={cursor}></div>
@@ -104,7 +105,7 @@
       bind:contentRect={bounds}
       tabindex="0"
       role="slider"
-      aria-label="Нотный стан, такт"
+      aria-label={t('staff') + ', ' + t('bar')}
       aria-valuemin={1}
       aria-valuemax={song.bars.length}
       aria-valuenow={1}

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Note, Song, Snapshot, Practice } from '../src/types'
-import { fullView, fitView, keys, LOOK_AHEAD, projection, pitchName, noteName } from '../src/scene/geometry'
-import { WHITE_DEPTH } from '../src/scene/dimensions'
+import {
+  fullView,
+  fitView,
+  keys,
+  keyboard,
+  keyAt,
+  LOOK_AHEAD,
+  projection,
+  pitchName,
+  noteName,
+} from '../src/scene/geometry'
+import { BLACK_DEPTH, WHITE_DEPTH } from '../src/scene/dimensions'
 import { columnSpace, stripWidth } from '../src/scene/captions'
 import { pull, wheelPixels } from '../src/scene/scroll'
 import { missingNotes, offscreen } from '../src/lesson'
@@ -26,6 +36,23 @@ function note(pitch: number, start = 0, end = 500, extra: Partial<Note> = {}): N
 }
 
 describe('Положение клавиатуры', () => {
+  it('попадает во все 88 клавиш и учитывает сдвиг и масштаб', () => {
+    for (const v of [fullView(), fitView(51, 63), { first: 33, count: 17 }]) {
+      const p = projection(1441, 615, v)
+      for (const k of keyboard) {
+        const x = p.x(k.pitch)
+        if (x < 0 || x >= p.width) continue
+        expect(keyAt(p, x, p.strike + 5)).toBe(k.pitch)
+        const front = keyAt(p, x, p.strike + BLACK_DEPTH * p.sy + 1)
+        if (k.black) expect([k.pitch - 1, k.pitch + 1]).toContain(front)
+        else expect(front).toBe(k.pitch)
+      }
+      expect(keyAt(p, p.width, p.strike)).toBeUndefined()
+      expect(keyAt(p, -1, p.strike)).toBeUndefined()
+      expect(keyAt(p, 15, p.strike - 0.1)).toBeUndefined()
+      expect(keyAt(p, 15, p.height - p.inset)).toBeUndefined()
+    }
+  })
   it('нижний отступ ограничен и не растёт вместе с окном', () => {
     for (const [w, h] of [
       [880, 456],
@@ -88,6 +115,18 @@ describe('Перемотка на поле', () => {
 })
 
 describe('Подписи нот', () => {
+  it('сохраняет пропорции чёрных и белых клавиш на поле и в тесных аккордах', () => {
+    for (const unit of [880 / 52, 1440 / 52, 48, 80]) {
+      for (const pitch of [61, 63, 66, 68, 70]) {
+        for (const space of [2.2, ...columnSpace([note(pitch), note(pitch + 1)])]) {
+          const black = stripWidth(pitch, unit, space)
+          const white = stripWidth(pitch + 1, unit, space)
+          expect(black / white).toBeCloseTo(keys[pitch].w)
+          expect(black).toBeLessThan(0.6 * white)
+        }
+      }
+    }
+  })
   it('использует одну систему во всём диапазоне клавиатуры', () => {
     const ru = ['До', 'До♯', 'Ре', 'Ре♯', 'Ми', 'Фа', 'Фа♯', 'Соль', 'Соль♯', 'Ля', 'Ля♯', 'Си']
     const en = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
@@ -127,8 +166,8 @@ describe('Подписи нот', () => {
       for (let next = pitch + 1; next <= Math.min(108, pitch + 4); next++) {
         const space = columnSpace([note(pitch), note(next)])
         for (const unit of [16, 22, 32, 55]) {
-          const a = stripWidth(pitch, unit, space[0], 3.1)
-          const b = stripWidth(next, unit, space[1], 3.2)
+          const a = stripWidth(pitch, unit, space[0])
+          const b = stripWidth(next, unit, space[1])
           const distance = unit * (keys[next].x - keys[pitch].x)
           expect(distance - (a + b) / 2).toBeGreaterThan(1.5)
         }

@@ -1,3 +1,4 @@
+mod updates;
 use crate::{
     audio::{self, AudioStatus, KeyInput, Mono, Output},
     devices::{self, Incoming, Ports},
@@ -28,6 +29,8 @@ enum Notice {
     Devices(Ports),
     Status(AudioStatus),
     Test(u8),
+    Keys(Vec<u8>),
+    LoadingTone(bool),
     Finish { pass: u64, report: Option<Report> },
     Drop,
     Problem(String),
@@ -37,12 +40,76 @@ struct Desk {
     library: Library,
     ports: Ports,
     sound: AudioStatus,
+    loading_tone: bool,
     undo: Vec<Edits>,
     pending: Option<PathBuf>,
     generation: u64,
     problem: Option<String>,
 }
 type Shared = Arc<Mutex<Desk>>;
+
+// Each physical or on-screen key owns its press until that source releases it.
+// The lesson sees their union, even with MIDI monitoring muted.
+#[derive(Default)]
+struct Presses {
+    midi: u128,
+    screen: u128,
+}
+impl Presses {
+    fn held(&self) -> Vec<u8> {
+        (21..=108)
+            .filter(|k| (self.midi | self.screen) & (1u128 << k) != 0)
+            .collect()
+    }
+
+    fn midi(&mut self, key: KeyInput, stamp: f64, desk: &mut Desk, audio: &Output) {
+        match key {
+            KeyInput::On(k, _) | KeyInput::Off(k) => {
+                let bit = 1u128 << k;
+                if matches!(key, KeyInput::Off(_)) {
+                    self.midi &= !bit;
+                } else {
+                    self.midi |= bit;
+                }
+                if self.screen & bit != 0 {
+                    return;
+                }
+            }
+            KeyInput::Reset => self.midi = 0,
+            KeyInput::Pedal(_) => (),
+        }
+        if let Some(e) = desk.engine.as_mut() {
+            e.input(key, stamp)
+        } else {
+            audio.input(key)
+        }
+    }
+
+    fn screen(&mut self, held: u128, stamp: f64, desk: &mut Desk, audio: &Output) {
+        // Release old notes first when sliding between keys.
+        for mut delta in [self.screen & !held, held & !self.screen] {
+            while delta != 0 {
+                let k = delta.trailing_zeros() as u8;
+                let bit = 1u128 << k;
+                delta &= !bit;
+                let event = if held & bit == 0 {
+                    KeyInput::Off(k)
+                } else {
+                    KeyInput::On(k, 84)
+                };
+                let shared = self.midi & bit != 0;
+                if !shared || !desk.library.prefs.monitor {
+                    audio.play_input(event, true);
+                }
+                if !shared && let Some(e) = desk.engine.as_mut() {
+                    e.register(event, stamp);
+                }
+            }
+        }
+        self.screen = held;
+    }
+}
+
 fn lock(s: &Shared) -> MutexGuard<'_, Desk> {
     s.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -57,6 +124,7 @@ enum AudioRequest {
 }
 #[derive(Clone)]
 struct Desktop {
+    portable: bool,
     shared: Shared,
     mono: Mono,
     audio: Output,
@@ -78,15 +146,15 @@ impl Desktop {
             return Err("Этот порт уже выбран для ввода. Укажите другой программный выход.".into());
         }
         let now = self.mono.now();
-        if let Some(e) = &mut d.engine {
-            if e.running {
-                e.pause(now);
-                self.notify(Notice::Tick(e.snapshot(now)));
-                self.persist(&d, None)
-            }
-        } else {
-            self.audio.stop()
+        if let Some(e) = &mut d.engine
+            && e.running
+        {
+            e.pause(now);
+            self.notify(Notice::Tick(e.snapshot(now)));
+            self.persist(&d, None)
         }
+        // Also stop an audition on the home screen or in a paused lesson.
+        self.audio.stop();
         Ok(())
     }
     fn notify(&self, n: Notice) {
@@ -123,7 +191,8 @@ impl Desktop {
     fn setup(app: &tauri::App) -> Result<Self, Box<dyn std::error::Error>> {
         let mono = Mono::default();
         let folder = app.path().resource_dir()?;
-        let root = if folder.join("Clefbound.portable").is_file() {
+        let portable = folder.join("Clefbound.portable").is_file();
+        let root = if portable {
             folder.join("userdata")
         } else {
             app.path().app_local_data_dir()?
@@ -144,6 +213,7 @@ impl Desktop {
             library: library.clone(),
             ports: Ports::default(),
             sound: AudioStatus::default(),
+            loading_tone: false,
             undo: vec![],
             pending,
             generation: 0,
@@ -157,6 +227,7 @@ impl Desktop {
         let (stx, srx) = unbounded::<Save>();
         let (otx, orx) = unbounded();
         let desk = Self {
+            portable,
             rack: Arc::new(Rack::new(storage.0.clone(), mono, audio.clone())),
             shared,
             mono,
@@ -288,6 +359,7 @@ impl Desktop {
         }
     }
     fn listen(&self, rx: Receiver<Incoming>) {
+        let mut keys = Presses::default();
         let mut phase = Phase::Paused;
         let mut last_tick = 0.;
         let mut last_save = 0.;
@@ -297,6 +369,11 @@ impl Desktop {
             let input = rx.recv_timeout(Duration::from_millis(timeout)).ok();
             let now = self.mono.now();
             let mut desk = lock(&self.shared);
+            let loading = self.audio.is_switching();
+            if loading != desk.loading_tone {
+                desk.loading_tone = loading;
+                self.notify(Notice::LoadingTone(loading));
+            }
             let mut urgent = !matches!(input, None | Some(Incoming::Wake));
             let mut save = false;
             match input {
@@ -306,24 +383,29 @@ impl Desktop {
                             e.pause(now);
                             save = true
                         }
-                        self.audio.input(KeyInput::Reset);
+                        // The device change clears both sources, including screen
+                        // voices on the home page with MIDI monitoring muted.
+                        self.audio.play_input(KeyInput::Reset, true);
+                        keys = Presses::default();
                     }
                     desk.ports = p.clone();
                     self.notify(Notice::Devices(p));
                 }
                 Some(Incoming::Midi(key, stamp)) => {
-                    if let Some(e) = desk.engine.as_mut() {
-                        e.input(key, stamp)
-                    } else {
-                        self.audio.input(key)
-                    }
+                    keys.midi(key, stamp, &mut desk, &self.audio);
                     if let KeyInput::On(p, _) = key {
                         self.notify(Notice::Test(p))
                     }
                 }
+                Some(Incoming::Screen(held, stamp)) => {
+                    keys.screen(held, stamp, &mut desk, &self.audio);
+                }
                 None | Some(Incoming::Wake) => (),
             }
             timeout = 50;
+            if urgent && desk.engine.is_none() {
+                self.notify(Notice::Keys(keys.held()));
+            }
             if let Some(e) = desk.engine.as_mut() {
                 let old = e.completed;
                 e.tick(now);
@@ -369,7 +451,10 @@ impl Desktop {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Boot {
+    portable: bool,
+    development: bool,
     library: Library,
+    loading_tone: bool,
     ports: Ports,
     audio: AudioStatus,
     pending: bool,
@@ -377,15 +462,32 @@ struct Boot {
 }
 #[tauri::command]
 fn subscribe(d: State<'_, Desktop>, events: Channel<Notice>) -> Boot {
+    let _ = d.input.send(Incoming::Screen(0, d.mono.now()));
     *d.channel.lock().expect("канал") = Some(events);
     let s = lock(&d.shared);
     Boot {
+        portable: d.portable,
+        development: cfg!(any(debug_assertions, feature = "test-input")),
         library: s.library.clone(),
+        loading_tone: s.loading_tone,
         ports: s.ports.clone(),
         audio: d.audio.status(s.sound.clone()),
         pending: s.pending.is_some(),
         problem: s.problem.clone(),
     }
+}
+#[tauri::command]
+fn screen_keys(keys: Vec<u8>, d: State<'_, Desktop>) -> Result<(), String> {
+    let mut held = 0u128;
+    for pitch in keys {
+        if !(21..=108).contains(&pitch) {
+            return Err("Клавиша за пределами клавиатуры.".into());
+        }
+        held |= 1u128 << pitch;
+    }
+    d.input
+        .send(Incoming::Screen(held, d.mono.now()))
+        .map_err(|_| "Ввод недоступен.".into())
 }
 #[tauri::command]
 fn time_now(d: State<'_, Desktop>) -> f64 {
@@ -406,8 +508,9 @@ async fn set_driver(name: String, d: State<'_, Desktop>) -> Result<AudioStatus, 
         if !name.is_empty() && !audio::driver::names().contains(&name) {
             return Err("Драйвер ASIO не найден.".to_owned());
         }
-        if d.rack.status().loading.is_some() {
-            return Err("Дождитесь загрузки инструмента.".into());
+        let tone = d.rack.status();
+        if tone.loading.is_some() || tone.editor_busy || tone.opened {
+            return Err("Дождитесь загрузки инструмента и закройте окно VST3.".into());
         }
         let (tx, rx) = unbounded();
         d.output
@@ -433,29 +536,28 @@ async fn set_driver(name: String, d: State<'_, Desktop>) -> Result<AudioStatus, 
 
 #[derive(Serialize)]
 struct Page {
+    source: Source,
     song: Arc<Song>,
     practice: Practice,
     snapshot: Snapshot,
     history: Vec<Summary>,
 }
-fn pick_file(parent: &tauri::WebviewWindow, vst: bool) -> Result<Option<PathBuf>, String> {
+fn pick_file(
+    parent: &tauri::WebviewWindow,
+    vst: bool,
+    title: &str,
+) -> Result<Option<PathBuf>, String> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let owner = parent.hwnd().map_err(|_| "Не найдено окно занятия.")?;
     let filter: Vec<u16> = if vst {
-        "Инструмент VST3 x64 (*.vst3)\0*.vst3\0\0"
+        "VST3 x64 (*.vst3)\0*.vst3\0\0"
     } else {
-        "Файлы MIDI (*.mid, *.midi)\0*.mid;*.midi\0\0"
+        "MIDI (*.mid, *.midi)\0*.mid;*.midi\0\0"
     }
     .encode_utf16()
     .collect();
-    let title: Vec<u16> = if vst {
-        "Открыть доверенный инструмент VST3\0"
-    } else {
-        "Открыть MIDI\0"
-    }
-    .encode_utf16()
-    .collect();
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     let mut buffer = vec![0u16; 32768];
     let mut params = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
@@ -491,6 +593,7 @@ fn pick_file(parent: &tauri::WebviewWindow, vst: bool) -> Result<Option<PathBuf>
 }
 fn source(
     kind: &str,
+    title: &str,
     d: &Desktop,
     parent: &tauri::WebviewWindow,
 ) -> Result<Option<Source>, String> {
@@ -510,7 +613,7 @@ fn source(
                 .ok_or("Ещё нет сохранённых занятий.".into());
         }
         "drop" => lock(&d.shared).pending.take(),
-        "open" => pick_file(parent, false)?,
+        "open" => pick_file(parent, false, title)?,
         _ => return Err("Выберите MIDI или упражнение.".into()),
     };
     Ok(path.map(|p| Source {
@@ -548,12 +651,13 @@ fn bytes(src: &Source) -> Result<Vec<u8>, String> {
 #[tauri::command]
 async fn load_song(
     kind: String,
+    title: Option<String>,
     window: tauri::WebviewWindow,
     d: State<'_, Desktop>,
 ) -> Result<Option<Page>, String> {
     let d = d.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(src) = source(&kind, &d, &window)? else {
+        let Some(src) = source(&kind, title.as_deref().unwrap_or("MIDI"), &d, &window)? else {
             return Ok(None);
         };
         let mut song = import::parse(&bytes(&src)?, src.title.clone())?;
@@ -573,7 +677,7 @@ async fn load_song(
         if s.engine.is_some() {
             d.persist(&s, None)
         }
-        s.library.last = Some(src);
+        s.library.last = Some(src.clone());
         s.undo.clear();
         s.generation += 1;
         let pass = s.generation << 32;
@@ -585,6 +689,7 @@ async fn load_song(
             pass,
         );
         let page = Page {
+            source: src,
             song,
             practice: engine.progress.practice,
             snapshot: engine.snapshot(d.mono.now()),
@@ -708,6 +813,7 @@ async fn instruments(d: State<'_, Desktop>) -> Result<tone::catalog::Catalog, St
 #[tauri::command]
 async fn instrument(
     action: String,
+    title: Option<String>,
     window: tauri::WebviewWindow,
     d: State<'_, Desktop>,
 ) -> Result<tone::Status, String> {
@@ -715,28 +821,40 @@ async fn instrument(
     tauri::async_runtime::spawn_blocking(move || {
         let info = d.audio.status(lock(&d.shared).sound.clone());
         match action.as_str() {
+            "cancel" => d.rack.cancel(),
             "editor" | "apply" => {
                 d.prepare_instrument(&d.rack.current())?;
-                d.rack.editor(action == "editor")?;
+                d.rack.editor(if action == "editor" {
+                    tone::bridge::OPEN
+                } else {
+                    tone::bridge::APPLY
+                })?;
             }
             "test" => {
                 if info.rate == 0 {
                     return Err("Звук Windows недоступен.".to_owned());
                 }
                 d.prepare_instrument(&d.rack.current())?;
+                d.rack.editor(tone::bridge::PREVIEW)?;
                 d.audio.audition(d.mono.now())
             }
             _ => {
-                let choice = if action == "file" {
-                    let Some(path) = pick_file(&window, true)? else {
+                let file = if action == "file" {
+                    let Some(path) = pick_file(&window, true, title.as_deref().unwrap_or("VST3"))?
+                    else {
                         return Ok(d.rack.status());
                     };
-                    Choice::file(path)?
+                    Some(path)
                 } else {
-                    Choice::find(&action)?
+                    None
                 };
+                let resolve = || match file {
+                    Some(path) => Choice::file(path),
+                    None => Choice::find(&action),
+                };
+                let info = d.audio.status(lock(&d.shared).sound.clone());
                 d.rack
-                    .switch(choice, &info, false, |which| d.prepare_instrument(which))?;
+                    .switch(resolve, &info, false, |which| d.prepare_instrument(which))?;
             }
         }
         Ok(d.rack.status())
@@ -883,6 +1001,8 @@ fn test_event(data: Vec<u8>, d: State<'_, Desktop>) -> f64 {
 
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .setup(|app| {
             app.manage(Desktop::setup(app)?);
             Ok(())
@@ -895,13 +1015,20 @@ pub fn run() {
                         d.drop_path(path.clone())
                     }
                 }
+                tauri::WindowEvent::Focused(false) => {
+                    let _ = d.input.send(Incoming::Screen(0, d.mono.now()));
+                }
                 tauri::WindowEvent::CloseRequested { .. } => d.close(),
                 _ => (),
             }
         });
     #[cfg(feature = "test-input")]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        updates::open_releases,
+        updates::check_update,
+        updates::install_update,
         subscribe,
+        screen_keys,
         time_now,
         audio_status,
         list_drivers,
@@ -918,7 +1045,11 @@ pub fn run() {
     ]);
     #[cfg(not(feature = "test-input"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        updates::open_releases,
+        updates::check_update,
+        updates::install_update,
         subscribe,
+        screen_keys,
         time_now,
         audio_status,
         list_drivers,

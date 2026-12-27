@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { t, setLanguage, language } from './i18n.svelte'
   import { onMount, tick, setContext } from 'svelte'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { scrollField } from './scene/scroll'
+  import { playKeys } from './scene/playKeys'
+  import { homePiano } from './scene/homePiano'
+  import CountIn from './ui/CountIn.svelte'
   import { panelState, type PanelState } from './ui/panel-state'
   import { api, Sync } from './bridge'
   import { active, barAt, upper, handName, preciseTime } from './types'
@@ -21,7 +25,7 @@
     Report,
   } from './types'
   import { Roll } from './scene/roll'
-  import { clamp, fitView, fullView, minimumKeys, noteName } from './scene/geometry'
+  import { clamp, fitView, fullView, keyAt, minimumKeys, noteName, type Projection } from './scene/geometry'
   import { beatBefore } from './lesson'
   import type { View } from './scene/geometry'
   import Home from './ui/Home.svelte'
@@ -33,6 +37,10 @@
   import Panel from './ui/Panel.svelte'
   import Results from './ui/Report.svelte'
   import LessonStatus from './ui/LessonStatus.svelte'
+  import { nativeText } from './nativeText'
+  import { Updates } from './updates.svelte'
+  const updates = new Updates()
+  let appSettings = $state(false)
   const sync = new Sync()
   let prefs = $state.raw<Prefs>(),
     last = $state.raw<Source | null>(null)
@@ -57,6 +65,35 @@
   let cursor = $state<number | null>(null)
   let dragging = $state(false)
   let field: ReturnType<typeof scrollField> | undefined
+  let keyboard: ReturnType<typeof playKeys> | undefined
+  let homeKeys = $state.raw<number[]>([])
+  let loadingTone = $state(false)
+  let overKey = $state(false)
+  let countIn = $state<CountIn>()
+  let strike = $state(0)
+  function listenKeys(node: HTMLCanvasElement, range: () => Projection | undefined) {
+    const handler = playKeys(
+      node,
+      () => (!shown && !busy && !loadingTone && !editing && prefs && cursor === null ? range() : undefined),
+      (held) => void api.screenKeys(held).catch(fail)
+    )
+    keyboard = handler
+    return () => {
+      handler.destroy()
+      if (keyboard === handler) keyboard = undefined
+    }
+  }
+  function homeKeyboard(node: HTMLCanvasElement) {
+    const piano = homePiano(node)
+    const cleanup = listenKeys(node, () => piano.range)
+    $effect(() => {
+      if (prefs) piano.update(homeKeys, prefs)
+    })
+    return () => {
+      cleanup()
+      piano.dispose()
+    }
+  }
   function screen() {
     field?.finish()
     screenChange = screenChange
@@ -92,6 +129,7 @@
   let lost = $state(false),
     noticeText = $state(''),
     hovering = $state.raw<Note>(),
+    pedalTip = $state<string>(),
     overField = $state(false)
   const hoverTitle = $derived(
     hovering && cursor === null && snap && !active(snap) && !shown
@@ -101,8 +139,8 @@
           prefs?.showSheet ? song?.bars[hovering.bar].fifths : undefined
         ) +
           ' · ' +
-          handName[hovering.part] +
-          (hovering.finger ? ' · ' + hovering.finger + '-й палец' : '') +
+          handName(hovering.part) +
+          (hovering.finger ? ' · ' + t('finger') + ' ' + hovering.finger : '') +
           ' · ' +
           preciseTime(hovering.start)
       : undefined
@@ -118,6 +156,8 @@
     problem = String(error)
   }
   function panel(name: string, button?: HTMLElement) {
+    if (name === 'settings') appSettings = false
+    keyboard?.release()
     const modal = ['tracks', 'notes', 'join', 'note', 'file', 'settings'].includes(name)
     field?.finish(false, modal)
     if (shown && name === menu && anchor === button) {
@@ -132,6 +172,7 @@
     shown = true
   }
   function close() {
+    if (updates.state === 'downloading') return
     if (listening) void preview(null)
     shown = false
   }
@@ -149,17 +190,20 @@
   }
   function hover(e: PointerEvent) {
     overField = !!roll && e.offsetY < roll.range.strike
+    overKey = !!roll && keyAt(roll.range, e.offsetX, e.offsetY) !== undefined
     hovering = roll && snap && cursor === null && !active(snap) ? roll.hit(e.offsetX, e.offsetY) : undefined
-  }
-  const live = $derived(!!prefs?.monitor && prefs.live > 0)
-  function monitor() {
-    if (prefs) volume({ monitor: !live, live: !live && prefs.live === 0 ? 0.72 : prefs.live })
+    pedalTip = snap && !active(snap) && cursor === null ? roll?.pedalHint(e.offsetX, e.offsetY) : undefined
   }
   function toggleSheet() {
     if (prefs) volume({ showSheet: !prefs.showSheet })
   }
   function volume(patch: Partial<Prefs>) {
     if (!prefs) return
+    if (patch.language) {
+      setLanguage(patch.language)
+      noticeText = ''
+      pedalTip = undefined
+    }
     prefs = { ...prefs, ...patch }
     if (snap && opts) roll?.update(snap, prefs, opts)
     void api.prefs(prefs).catch(fail)
@@ -193,7 +237,7 @@
           resuming = false
           field?.finish(false, true)
         }
-        if (lost && event.value.connected) hint('Инструмент снова подключён', 2000)
+        if (lost && event.value.connected) hint(t('reconnected'), 2000)
         ports = event.value
         pitch = -1
         if (ports.problem) fail(ports.problem)
@@ -204,6 +248,13 @@
         break
       case 'test':
         pitch = event.value
+        break
+      case 'keys':
+        homeKeys = event.value
+        break
+      case 'loadingTone':
+        loadingTone = event.value
+        if (loadingTone) keyboard?.release()
         break
       case 'drop':
         void open('drop')
@@ -222,14 +273,19 @@
           history = [...history.slice(-31), r.summary]
           report = r
           if (!opts?.looping || opts.stage) panel('result')
-          else hint(r.summary.percent + '% вовремя · Лишних нот ' + r.summary.total.extra, 2500)
+          else
+            hint(
+              r.summary.percent + '% ' + t('onTime') + ' · ' + t('extras') + ' ' + r.summary.total.extra,
+              2500
+            )
         } else if (opts?.stage) noticeText = ''
         break
       }
     }
   }
   async function open(kind: string) {
-    if (busy || !prefs) return
+    if (busy || !prefs || updates.state === 'downloading') return
+    keyboard?.release()
     field?.finish(false, true)
     timeline?.cancelPreview()
     problem = ''
@@ -244,7 +300,7 @@
       resetCursor()
       roll?.dispose()
       roll = undefined
-      song = page.song
+      song = { ...page.song, demo: page.source.path === null }
       opts = page.practice
       snap = page.snapshot
       history = page.history
@@ -253,22 +309,27 @@
       undo = false
       lost = false
       hovering = undefined
-      last = { path: null, title: song.title }
+      pedalTip = undefined
+      last = page.source
       sync.accept(snap)
       await tick()
       roll = new Roll(canvas!, hud!, song, prefs, opts, snap, sync, fail)
-      roll.onFrame((pos) => {
+      roll.onFrame((pos, wall) => {
         timeline?.update(pos)
         sheet?.update(pos)
+        if (countIn && roll) countIn.update(wall, roll)
       })
       roll.onRange((v) => {
         view = v
-        if (roll) minKeys = minimumKeys(roll.range.width, roll.range.height)
+        if (roll) {
+          minKeys = minimumKeys(roll.range.width, roll.range.height)
+          strike = roll.range.strike
+        }
       })
       timeline?.update(snap.pos)
       const confusing = song.notes.find((n) => n.conflict)
-      if (confusing) hint('Такт ' + (confusing.bar + 1) + ' · Проверьте ноты с оранжевой рамкой', 6000)
-      else if (song.alerts.length) hint(song.alerts[0], 5500)
+      if (confusing) hint(t('bar') + ' ' + (confusing.bar + 1) + ' · ' + t('orange'), 6000)
+      else if (song.alerts.length) hint(nativeText(song.alerts[0]), 5500)
     } catch (e) {
       fail(e)
     } finally {
@@ -285,6 +346,7 @@
         if (id === revision) opts = reply.practice
         accept(reply.snapshot)
         if (action.type === 'home') {
+          homeKeys = []
           resetCursor()
           roll?.dispose()
           roll = undefined
@@ -305,15 +367,13 @@
     }
     lost = false
     hovering = undefined
-    if (opts && snap && !active(snap) && opts.mode !== 'show' && !ports.connected)
-      hint('Для игры нужен вход MIDI. Без него доступен «Показ».')
     return act({ type: 'toggle' })
   }
   function configure(patch: Partial<Practice>) {
     if (!opts) return
     field?.finish(false, !!patch.mode || !!patch.hand)
     if (patch.mode || patch.hand) noticeText = ''
-    if (patch.a !== undefined || patch.b !== undefined) hint('Отрезок A–B изменён', 1250)
+    if (patch.a !== undefined || patch.b !== undefined) hint(t('changed'), 1250)
     const practice = { ...opts, ...patch }
     opts = practice
     return act({ type: 'configure', practice })
@@ -348,6 +408,7 @@
     roll?.scrub(null)
   }
   function scroll(node: HTMLCanvasElement) {
+    const cleanup = listenKeys(node, () => roll?.range)
     field = scrollField(node, {
       bounds: () =>
         roll && song && !shown && !busy && !editing
@@ -366,6 +427,7 @@
       },
     })
     return () => {
+      cleanup()
       field?.destroy()
       field = undefined
     }
@@ -456,10 +518,10 @@
       accept(changes.snapshot)
       hint(
         changes.notes.some((n) => n.conflict)
-          ? 'Спорный аккорд · Смените руку или палец'
+          ? t('conflict')
           : request.type === 'undo'
-            ? 'Правка отменена'
-            : 'Аппликатура пересчитана',
+            ? t('undone')
+            : t('recalculated'),
         3200
       )
     } catch (error) {
@@ -484,11 +546,10 @@
       mode: stage === 1 ? 'show' : stage === 5 ? 'timed' : 'study',
       speed: stage === 4 && opts.stage !== 4 ? 50 : opts.speed,
     }
-    if (stage !== 1 && !ports.connected) hint('Для игры нужен вход MIDI. Подключите пианино по USB.')
-    else if (stage === 4) hint('Играйте обеими руками с ожиданием.')
-    else if (stage === 5) hint('Цель — 90% вовремя без лишних нот.')
-    else if (stage === 2 || stage === 3)
-      hint(stage === 2 ? 'Играйте правой. Левая звучит на ПК.' : 'Играйте левой. Правая звучит на ПК.')
+    if (stage !== 1 && !ports.connected) hint(t('mouse'))
+    else if (stage === 4) hint(t('playBoth'))
+    else if (stage === 5) hint(t('goal'))
+    else if (stage === 2 || stage === 3) hint(stage === 2 ? t('playRight') : t('playLeft'))
     else noticeText = ''
     void act({ type: 'start', practice, pos: a })
   }
@@ -620,6 +681,11 @@
         .then((value) => (fullscreen = value))
         .catch(fail)
       prefs = boot.library.prefs
+      setLanguage(prefs.language || navigator.language)
+      updates.portable = boot.portable
+      updates.development = boot.development
+      if (prefs.autoUpdate && !updates.development) void updates.check()
+      loadingTone = boot.loadingTone
       last = boot.library.last
       ports = boot.ports
       audio = boot.audio
@@ -661,8 +727,6 @@
       {step}
       {configure}
       {train}
-      {live}
-      {monitor}
       {screen}
       {fullscreen}
     />
@@ -675,8 +739,6 @@
       {panel}
       showSheet={!!prefs?.showSheet}
       {toggleSheet}
-      zoomed={view.count < 52}
-      fit={() => (view.count < 52 ? changeView(fullView()) : fit())}
       {startStage}
       scrub={railScrub}
       scrubbing={cursor !== null}
@@ -696,7 +758,7 @@
         {recover}
         {undo}
         {report}
-        notice={noticeText}
+        notice={loadingTone ? t('loading') : noticeText}
         dismiss={() => (lost = false)}
         back={() => edit({ type: 'undo' })}
       />
@@ -715,7 +777,7 @@
         />
       {:catch}
         <div role="alert" class="problem">
-          Не удалось загрузить нотный стан. Проверьте установку Clefbound.
+          {t('assetError')}
         </div>
       {/await}
     {/if}
@@ -725,12 +787,22 @@
         {@attach scroll}
         role="button"
         tabindex="0"
-        aria-label="Падающие ноты и клавиатура. Колесо и перетаскивание перематывают пьесу. Enter открывает ноты такта"
-        title={hoverTitle}
-        style:cursor={dragging ? 'grabbing' : hoverTitle ? 'pointer' : overField ? 'grab' : 'default'}
+        aria-label={t('rollAlt')}
+        title={hoverTitle ?? (prefs?.pedalMarks && !active(snap) && cursor === null ? pedalTip : undefined)}
+        style:cursor={dragging
+          ? 'grabbing'
+          : overKey && loadingTone
+            ? 'wait'
+            : overKey || hoverTitle
+              ? 'pointer'
+              : overField
+                ? 'grab'
+                : 'default'}
         onpointerleave={() => {
           hovering = undefined
+          pedalTip = undefined
           overField = false
+          overKey = false
         }}
         onclick={hit}
         onpointermove={hover}
@@ -739,6 +811,9 @@
         }}
       ></canvas>
       <canvas bind:this={hud} aria-hidden="true"></canvas>
+      {#if cursor === null && snap.phase === 'count' && snap.count && strike}
+        <CountIn bind:this={countIn} {snap} {strike} />
+      {/if}
     </div>
   </section>
 {:else}
@@ -749,16 +824,33 @@
     {pitch}
     busy={busy || !prefs}
     settings={() => panel('settings')}
-    {live}
-    {monitor}
+    updateVersion={updates.state === 'available' ? updates.version : ''}
+    showUpdate={() => {
+      panel('settings')
+      appSettings = true
+    }}
+    locale={language()}
+    setLocale={(language) => volume({ language })}
+    keyboard={homeKeyboard}
+    {loadingTone}
+    pressed={homeKeys}
     {screen}
     {fullscreen}
     names={prefs?.noteNames}
   />
 {/if}
 {#if menu === 'settings' && prefs}
-  <Panel title="Настройки" width={588} trigger={anchor} {close}>
-    <Settings {prefs} {ports} {pitch} {audio} change={volume} />
+  <Panel title={t('settings')} width={588} trigger={anchor} {close}>
+    <Settings
+      {updates}
+      {appSettings}
+      home={!song && !busy && !loadingTone}
+      {prefs}
+      {ports}
+      {pitch}
+      {audio}
+      change={volume}
+    />
   </Panel>
 {:else if menu === 'result' && song && report}
   <Results {report} {song} {history} {close} run={resultAction} />
@@ -796,7 +888,9 @@
   {/key}
 {/if}
 {#if problem}<div role="alert" class="problem">
-    {problem}<button onclick={() => (problem = '')}>Закрыть</button>
+    <span title={problem}>{nativeText(problem)}</span><button onclick={() => (problem = '')}>
+      {t('close')}
+    </button>
   </div>{/if}
 
 <style>

@@ -16,7 +16,7 @@ const button = (s) => page.getByRole('button', { name: s, exact: true })
 const save = (x) => writeFileSync(root + 'status.json', JSON.stringify(x, null, 2))
 try {
   await size(1280, 720)
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   await page.getByText('CASIO USB-MIDI', { exact: false }).first().waitFor({ timeout: 5000 })
   await button('Разбор').click()
   await button('Играть').click()

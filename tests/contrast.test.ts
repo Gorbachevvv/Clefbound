@@ -5,7 +5,7 @@ const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
 const colors = Object.fromEntries(
   [...css.matchAll(/--([\w-]+):\s*(#[\da-f]{6});/gi)].map((m) => [m[1], m[2]])
 )
-const scene = ['scene/roll.ts', 'ui/Home.svelte', 'ui/Sheet.svelte']
+const scene = ['scene/roll.ts', 'scene/piano.ts', 'ui/Sheet.svelte']
   .map((file) => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8'))
   .join('\n')
 const luminance = (key: string) => {
@@ -30,7 +30,8 @@ const pairs = [
   ['right', '#202327'],
   ['left', '#242529'],
   ['right', '#242529'],
-  ['#5a5c60', 'ivory'],
+  ['#55585c', 'ivory'],
+  ['ivory', 'base'],
   ['#585a5d', 'ivory'],
   ['#1d4367', 'ivory'],
   ['#254c37', 'ivory'],

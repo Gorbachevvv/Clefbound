@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { PencilLine, FoldHorizontal, Undo2, X } from '@lucide/svelte'
+  import { t, language } from '../i18n.svelte'
+  import { FoldHorizontal, Undo2, X } from '@lucide/svelte'
   import type { Song, Practice, Snapshot, Report, Ports, NoteNames } from '../types'
-  import { active, upper, barAt } from '../types'
+  import { active, barAt } from '../types'
   import { missingNotes, offscreen } from '../lesson'
   import { noteName, type View } from '../scene/geometry'
   let {
@@ -47,35 +48,31 @@
   )
   const playing = $derived(active(snap))
   const both = $derived(remaining.left.length > 0 && remaining.right.length > 0)
-  const pedals = $derived.by(() => {
-    let mask = 0
-    return song.pedals.map((p) => {
-      mask = p.down ? mask | (1 << p.channel) : mask & ~(1 << p.channel)
-      return { at: p.at, on: mask !== 0 }
-    })
+  const messages = $derived({
+    hit: t('hit'),
+    early: t('early'),
+    late: t('late'),
+    extra: t('extraNote'),
+    miss: t('miss'),
   })
-  const samplePedal = $derived(pedals[upper(pedals, snap.pos, (p) => p.at) - 1]?.on)
-  const messages = { hit: 'Вовремя', early: 'Рано', late: 'Поздно', extra: 'Лишняя нота', miss: 'Пропуск' }
 </script>
 
 <div class="status">
   {#if lost}
     <div class={['row', { reconnected: !!ports.connected }]}>
-      {#if ports.connected}<small role="status">MIDI подключён</small><button
+      {#if ports.connected}<small role="status">{t('midiConnected')}</small><button
           class="secondary"
           onclick={toggle}
         >
-          Продолжить
+          {t('resume')}
         </button>
-      {:else}<span role="status">MIDI отключён · Пауза</span>{/if}
-      <button class="icon" title="Скрыть" onclick={dismiss}><X size={15} /></button>
+      {:else}<span role="status">{t('midiLost')}</span>{/if}
+      <button class="icon" title={t('hide')} onclick={dismiss}><X size={15} /></button>
     </div>
-  {:else if snap.count}
-    <div class="row" role="status"><strong class="count">{snap.count}</strong> Отсчёт перед игрой</div>
   {:else if outside}
     <button class="link" onclick={recover}>
       <FoldHorizontal size={18} /><span>
-        <b>{outside}</b><small>{playing ? 'Пауза и уместить' : 'Уместить ноты'}</small>
+        <b>{outside}</b><small>{playing ? t('pauseFit') : t('fitNotes')}</small>
       </span>
     </button>
   {:else if snap.phase === 'waiting'}
@@ -84,8 +81,8 @@
       class={['wait', { compact: both && !!wrong }]}
       aria-atomic="true"
       title={[
-        remaining.left.length ? 'Левая · ' + remaining.left.join(', ') : '',
-        remaining.right.length ? 'Правая · ' + remaining.right.join(', ') : '',
+        remaining.left.length ? t('left') + ' · ' + remaining.left.join(', ') : '',
+        remaining.right.length ? t('right') + ' · ' + remaining.right.join(', ') : '',
       ]
         .filter(Boolean)
         .join('     ')}
@@ -93,47 +90,49 @@
       {#if !both || wrong}
         <small>
           <span class={{ wrong: !!wrong }}>
-            {wrong ? 'Лишняя · ' + wrong : !ports.connected ? 'Подключите MIDI' : 'Осталось'}
+            {wrong ? t('extra') + ' · ' + wrong : t('leftToPlay')}
           </span>
-          · {remaining.pitches.length} из {snap.expected.length}
+          · {remaining.pitches.length}
+          {t('of')}
+          {snap.expected.length}
         </small>
       {/if}
       <div class={['missing', { long: both }]}>
         {#if remaining.left.length}
-          <b class="left">Левая · {remaining.left.join(', ')}</b>
+          <b class="left">{t('left')} · {remaining.left.join(', ')}</b>
         {/if}
         {#if remaining.right.length}
-          <b class="right">Правая · {remaining.right.join(', ')}</b>
+          <b class="right">{t('right')} · {remaining.right.join(', ')}</b>
         {/if}
       </div>
     </div>
   {:else if !playing && report && snap.phase === 'ended'}
-    <button class="link" onclick={() => panel('result')}>Итог · {report.summary.percent}% вовремя</button>
+    <button class="link" onclick={() => panel('result')}>
+      {t('result')} · {report.summary.percent}% {t('onTime')}
+    </button>
   {:else if snap.phase === 'ended' && opts.stage > 0 && opts.stage < 5}
     <div role="status" class="finished">
-      <b>Этап завершён</b><small>Дальше · N<span> / Т</span>　Повтор · R<span> / К</span></small>
+      <b>{t('stageDone')}</b><small>
+        {t('forward')} · N{#if language() === 'ru'}<span> / Т</span>{/if}　{t('repeat')} · R{#if language() === 'ru'}<span>
+            / К
+          </span>{/if}
+      </small>
     </div>
   {:else if notice}
     <div class="row" role="status">
       <span class="notice" title={notice}>{notice}</span>
-      {#if undo && !playing}<button class="icon" title="Отменить правку · Ctrl+Z" onclick={back}>
+      {#if undo && !playing}<button class="icon" title={t('undo') + ' · Ctrl+Z'} onclick={back}>
           <Undo2 size={18} />
         </button>{/if}
     </div>
-  {:else if !playing}
-    <button class="link" title="Ноты текущего такта" onclick={() => panel('notes')}>
-      <PencilLine size={16} /> Аппликатура
-      {#if samplePedal}<small>· Педаль</small>{/if}
-    </button>
-  {:else if opts.mode === 'timed' && snap.feedback?.grade}
+  {:else if playing && opts.mode === 'timed' && snap.feedback?.grade}
     <div class={{ wrong: !!wrong }} role="status">
       {messages[snap.feedback.grade]} · {noteName(snap.feedback.pitch, names, fifths)}
     </div>
   {:else}
     <div>
-      <div class="legend"><span class="left">Левая</span><span class="right">Правая</span></div>
-      {#if snap.pedal}<small>Ваша педаль нажата</small>
-      {:else if samplePedal}<small>Педаль образца</small>{/if}
+      <div class="legend"><span class="left">{t('left')}</span><span class="right">{t('right')}</span></div>
+      {#if snap.pedal}<small>{t('yourPedal')}</small>{/if}
     </div>
   {/if}
 </div>
@@ -243,12 +242,6 @@
   }
   .status .row small {
     line-height: 1.15;
-  }
-  .count {
-    font-size: 30px;
-    font-weight: 640;
-    min-width: 24px;
-    color: var(--left);
   }
   @container (max-width:218px) {
     .reconnected {

@@ -10,5 +10,11 @@ export default defineConfig({
     strictPort: true,
     watch: { ignored: ['**/src-tauri/**', '**/.tools/**', '**/out/**'] },
   },
-  build: { target: 'es2022', chunkSizeWarningLimit: 850 },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 850,
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] } },
+    },
+  },
 })

@@ -29,6 +29,8 @@ const here = (pos: number): Snapshot => ({
   wall: 0,
   rate: 0,
   count: 0,
+  countTotal: 0,
+  beatMs: 0,
   pass: ++stamp,
   until: pos,
   origin: pos,

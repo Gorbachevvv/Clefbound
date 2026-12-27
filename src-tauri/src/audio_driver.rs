@@ -148,11 +148,7 @@ fn serve(
         .start()
         .map_err(|_| "Драйвер ASIO не начал воспроизведение.")?;
     let _ = ready.send(Ok(AudioStatus {
-        device: format!(
-            "{} · выход {}",
-            name,
-            if channels == 2 { "1–2" } else { "1" }
-        ),
+        device: format!("{} · OUT {}", name, if channels == 2 { "1–2" } else { "1" }),
         driver: name.to_owned(),
         rate: rate as u32,
         frames: frames as u64,

@@ -26,6 +26,8 @@ const frame = (patch: Partial<Snapshot> = {}): Snapshot => ({
   pass: 5,
   until: 3000,
   count: 0,
+  countTotal: 0,
+  beatMs: 0,
   expected: [],
   done: [],
   group: null,

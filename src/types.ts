@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 export type Part = 'auto' | 'left' | 'right' | 'back' | 'off'
 export type Side = 'left' | 'right'
 export type Mode = 'show' | 'study' | 'timed'
@@ -34,6 +35,7 @@ export interface Bar {
   fifths: number
 }
 export interface Song {
+  demo?: boolean
   key: string
   title: string
   duration: number
@@ -58,6 +60,8 @@ export interface Practice {
 }
 export type NoteNames = 'solfege' | 'letters'
 export interface Prefs {
+  language: string
+  autoUpdate: boolean
   device: string
   monitor: boolean
   sample: number
@@ -74,6 +78,8 @@ export interface Prefs {
   digits: boolean
   effects: boolean
   guides: boolean
+  blackKeyLanes: boolean
+  pedalMarks: boolean
   opacity: number
   noteNames: NoteNames
   showNoteNames: boolean
@@ -117,6 +123,8 @@ export interface Snapshot {
   until: number
   phase: 'paused' | 'count' | 'playing' | 'waiting' | 'ended'
   count: number
+  countTotal: number
+  beatMs: number
   group: number | null
   expected: number[]
   done: number[]
@@ -155,8 +163,10 @@ export interface InstrumentStatus {
   loading: string | null
   problem: string | null
   editor: boolean
+  editorBusy: boolean
   opened: boolean
   saved: boolean
+  lastAudio: number
   nativePedal: boolean
   latencyFrames: number
   late: number
@@ -171,6 +181,9 @@ export interface Catalog {
   midi: InstrumentItem[]
 }
 export interface Boot {
+  portable: boolean
+  development: boolean
+  loadingTone: boolean
   library: { prefs: Prefs; last: Source | null }
   ports: Ports
   audio: AudioStatus
@@ -182,6 +195,7 @@ export interface Reply {
   snapshot: Snapshot
 }
 export interface Page extends Reply {
+  source: Source
   song: Song
   history: Summary[]
 }
@@ -208,19 +222,15 @@ export type Notice =
   | { type: 'status'; value: AudioStatus }
   | { type: 'devices'; value: Ports }
   | { type: 'test'; value: number }
+  | { type: 'keys'; value: number[] }
+  | { type: 'loadingTone'; value: boolean }
   | { type: 'finish'; value: { pass: number; report: Report | null } }
   | { type: 'drop' }
   | { type: 'problem'; value: string }
 
-export const handName: Record<Part, string> = {
-  left: 'Левая',
-  right: 'Правая',
-  auto: 'Обе руки',
-  back: 'Сопровождение',
-  off: 'Выключить',
+export function handName(part: Part) {
+  return t(({ left: 'left', right: 'right', auto: 'both', back: 'backingPart', off: 'off' } as const)[part])
 }
-export const modeName: Record<Mode, string> = { show: 'Показ', study: 'Разбор', timed: 'В темпе' }
-export const stages = ['', 'Послушай', 'Правая', 'Левая', 'Вместе', 'Закрепи']
 export const active = (state: Snapshot) => state.phase !== 'paused' && state.phase !== 'ended'
 export const countNotes = (v: Totals) => v.hit + v.late + v.early + v.miss
 export function upper<T>(list: readonly T[], value: number, where: (t: T) => number) {

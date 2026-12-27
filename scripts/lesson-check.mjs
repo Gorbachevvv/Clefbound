@@ -65,7 +65,7 @@ async function pass() {
 }
 try {
   await size(1280, 720)
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   await inject([1])
   await delay(120)
   await title('Настройки')
@@ -86,7 +86,8 @@ try {
   await delay(200)
   assert.equal((await snapshot())[2].preview, null)
   await escape()
-  await title('Уместить фрагмент')
+  await title('Масштаб клавиатуры')
+  await click('Уместить фрагмент')
   await save('fit')
   await title('Скорость')
   await click('100')

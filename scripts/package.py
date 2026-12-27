@@ -4,6 +4,7 @@ No dependency on a git checkout. Non-distributable plugin/driver binaries,
 user data, toolchains and test profiles are explicitly outside this allowlist.
 """
 import argparse
+import tomllib
 import hashlib
 import json
 import re
@@ -74,12 +75,12 @@ def binaries():
 
 
 def sources():
-    base = ["PRODUCT.md", "DESIGN.md", "README.md", ".gitignore", ".prettierrc.json",
+    base = ["LICENSE", "PRODUCT.md", "DESIGN.md", "README.md", ".gitignore", ".prettierrc.json",
             "index.html", "package.json", "package-lock.json", "svelte.config.js",
             "tsconfig.json", "vite.config.ts", "src-tauri/Cargo.toml",
             "src-tauri/Cargo.lock", "src-tauri/build.rs", "src-tauri/tauri.conf.json",
             ".impeccable/design.json"]
-    folders = ["src", "lab", "licenses", "assets", "tests", "docs", "scripts",
+    folders = [".github/workflows", "src", "lab", "licenses", "assets", "tests", "docs", "scripts",
                "src-tauri/src", "src-tauri/examples", "src-tauri/icons",
                "src-tauri/resources", "src-tauri/tests",
                ".impeccable/critique", ".impeccable/surfaces"]
@@ -89,7 +90,7 @@ def sources():
             if not f.is_file() or "__pycache__" in f.parts or f.name in ("Thumbs.db", ".DS_Store"):
                 continue
             if (not f.resolve().is_relative_to(ROOT) or f.is_symlink() or
-                    f.suffix.lower() in {".exe", ".dll", ".vst3", ".state", ".bin", ".log", ".tmp", ".pdb", ".pyc"}):
+                    f.suffix.lower() in {".exe", ".dll", ".vst3", ".state", ".bin", ".log", ".key", ".pfx", ".p12", ".xml", ".tmp", ".pdb", ".pyc"}):
                 raise RuntimeError(f"Unexpected source entry {f}")
             files.append(f)
     with zipfile.ZipFile(OUT / SOURCE, "w", zipfile.ZIP_DEFLATED, compresslevel=8) as archive:
@@ -106,19 +107,57 @@ def sources():
     check_zip(OUT / SOURCE)
 
 
+def validate_version(tag=None):
+    config = json.loads((NATIVE / "tauri.conf.json").read_text(encoding="utf8"))
+    cargo = tomllib.loads((NATIVE / "Cargo.toml").read_text(encoding="utf8"))
+    lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf8"))
+    if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", VERSION) or not (
+            VERSION == config["version"] == cargo["package"]["version"]
+            == lock["version"] == lock["packages"][""]["version"]):
+        raise ValueError("Inconsistent project versions")
+    if tag and tag != "v" + VERSION:
+        raise ValueError(f"Expected tag v{VERSION}")
+
+
+def manifest():
+    signature = (OUT / (SETUP + ".sig")).read_text(encoding="ascii").strip()
+    if not signature:
+        raise ValueError("Empty signature")
+    release = "https://github.com/Gorbachevvv/Clefbound/releases/download"
+    data = {"version": VERSION, "platforms": {"windows-x86_64": {
+        "url": f"{release}/v{VERSION}/{SETUP}", "signature": signature}}}
+    (OUT / "latest.json").write_text(json.dumps(data, indent=2) + "\n", encoding="ascii", newline="\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--guide", action="store_true", help="Render the plain-text guide before NSIS")
     parser.add_argument("--source-only", action="store_true", help="Refresh documentation and evidence")
+    parser.add_argument("--manifest", action="store_true", help="Finalize a verified signed release")
+    parser.add_argument("--check-version", action="store_true")
+    parser.add_argument("--tag")
     args = parser.parse_args()
+    validate_version(args.tag)
+    if args.check_version:
+        return
     if args.guide:
         write_guide()
         return
     OUT.mkdir(exist_ok=True)
-    if not args.source_only:
-        binaries()
-    sources()
-    sums = "".join(f"{digest(OUT / name)}  {name}\n" for name in (SETUP, PORTABLE, SOURCE))
+    names = [SETUP, PORTABLE, SOURCE]
+    if args.manifest:
+        manifest()
+        names.extend([SETUP + ".sig", "latest.json"])
+    else:
+        if not args.source_only:
+            binaries()
+            # A rebuild replaces the EXE, invalidating the previous signature.
+            (OUT / (SETUP + ".sig")).unlink(missing_ok=True)
+            (OUT / "latest.json").unlink(missing_ok=True)
+        sources()
+        if args.source_only and (OUT / "latest.json").exists() and (OUT / (SETUP+".sig")).exists():
+            names.extend([SETUP+".sig", "latest.json"])
+    sums = "".join(f"{digest(OUT / name)}  {name}\n" for name in names)
     (OUT / "SHA256SUMS.txt").write_text(sums, encoding="ascii", newline="\n")
     print(sums)
 

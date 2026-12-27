@@ -8,7 +8,7 @@ try {
   console.log(await page.locator('body').innerText())
   await shot('.local/home.png')
   await page.getByText('Две линии', { exact: false }).last().click()
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   await inject([1])
   await delay(950)
   await shot('.local/demo.png')

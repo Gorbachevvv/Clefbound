@@ -27,7 +27,7 @@ async function record(name, file, seconds, normal) {
         .getByRole('button', { name: /Две линии/ })
         .first()
         .click()
-    await page.waitForSelector('canvas')
+    await page.waitForSelector('.field canvas')
     await delay(500)
     await assert.rejects(command('test_snapshot'))
     await title('Настройки')
@@ -47,7 +47,8 @@ async function record(name, file, seconds, normal) {
       await by('100').click()
       await back()
     }
-    await title('Уместить фрагмент')
+    await title('Масштаб клавиатуры')
+    await by('Уместить фрагмент').click()
     await page.mouse.move(1701, 344)
     await delay(470)
     await shot(out + name + '-start.png')

@@ -11,7 +11,10 @@ const EXAMPLE: &[u8] = include_bytes!("../resources/coordination.mid");
 fn old_settings_keep_their_device_and_fall_back_to_solfege() {
     let old = r#"{"device":"USB","monitor":true,"live":0.45,"digits":false}"#;
     let prefs: Preferences = serde_json::from_str(old).unwrap();
+    assert!(prefs.language.is_empty());
+    assert!(prefs.auto_update);
     assert!(prefs.show_note_names);
+    assert!(prefs.pedal_marks);
     assert!(!prefs.show_sheet);
     assert!(!prefs.light_sheet);
     assert_eq!(prefs.note_names, NoteNames::Solfege);
@@ -43,6 +46,9 @@ fn saves_progress_by_contents_keeps_settings_and_diagnoses_damage() {
     };
     lib.prefs.device = "Тестовый вход".into();
     lib.prefs.show_note_names = false;
+    lib.prefs.language = "pt-BR".into();
+    lib.prefs.auto_update = false;
+    lib.prefs.pedal_marks = false;
     lib.prefs.show_sheet = true;
     lib.prefs.light_sheet = true;
     lib.prefs.note_names = NoteNames::Letters;
@@ -77,8 +83,11 @@ fn saves_progress_by_contents_keeps_settings_and_diagnoses_damage() {
     assert_eq!(p.edits.notes[&3].finger, 4);
     assert_eq!(p.edits.lanes[&1], Part::Right);
     assert_eq!(p.history[0].percent, 73);
+    assert_eq!(db.library().unwrap().prefs.language, "pt-BR");
+    assert!(!db.library().unwrap().prefs.auto_update);
     assert_eq!(db.library().unwrap().prefs.device, "Тестовый вход");
     assert!(!db.library().unwrap().prefs.show_note_names);
+    assert!(!db.library().unwrap().prefs.pedal_marks);
     assert!(db.library().unwrap().prefs.show_sheet);
     assert!(db.library().unwrap().prefs.light_sheet);
     assert_eq!(db.library().unwrap().prefs.note_names, NoteNames::Letters);

@@ -171,9 +171,19 @@ fn render(link: &Link, voices: &Voices, rate: u32) -> vst3_host::Result<()> {
         let mut active = false;
         for (bus, voice) in voices.iter().enumerate() {
             let p = &mut playing[bus];
-            let has_events = b.events().any(|e| e.bus as usize == bus && e.kind != CLEAR);
-            let visible = bus == 2 && m.opened.load(Acquire) != 0;
+            let has_events = b.events().any(|e| e.bus as usize == bus || e.bus == ALL);
+            // Let the plug-in's own keyboard sound when the lesson is idle.
+            // During an audition, don't mix in the live voice's release tail
+            // merely because the editor is still on screen.
+            let visible = bus == 2 && b.mask() == 0 && m.opened.load(Acquire) != 0;
             let audible = b.mask() & (1 << bus) != 0 || visible;
+            // While restoring patches the UI thread owns the voices. Return
+            // silence on time and clear any held keys before the next note.
+            if matches!(m.editor.load(Acquire), APPLY | PREVIEW) {
+                p.dirty = true;
+                drain[bus] = 0;
+                continue;
+            }
             if !has_events
                 && !audible
                 && !p.dirty
@@ -201,7 +211,7 @@ fn render(link: &Link, voices: &Voices, rate: u32) -> vst3_host::Result<()> {
             held += p.notes.iter().filter(|&&s| s != 0).count() as u32;
             buffer.clear();
             plug.process_audio(&mut buffer)?;
-            if !audible {
+            if !audible || (bus != 2 && m.state_error.load(Acquire) == 2) {
                 // Advance muted release tails so that resuming after a long
                 // pause cannot unexpectedly unfreeze the prior resonance.
                 drain[bus] = drain[bus].saturating_sub(n);
@@ -239,21 +249,91 @@ fn render(link: &Link, voices: &Voices, rate: u32) -> vst3_host::Result<()> {
     Ok(())
 }
 
-fn save(voices: &Voices, path: &Path, copy: bool) -> Result<(), Failure> {
+fn snapshot(voices: &Voices) -> Result<Vec<u8>, Failure> {
     let bytes = voices[2].lock().unwrap().save_state()?;
     if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
         return Err("Состояние не поддерживается.".into());
     }
-    if copy {
-        for v in &voices[..2] {
-            v.lock().unwrap().load_state(&bytes)?
-        }
-    }
+    Ok(bytes)
+}
+fn save(bytes: &[u8], path: &Path) -> Result<(), Failure> {
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    fs::write(&tmp, &bytes)?;
+    fs::write(&tmp, bytes)?;
     crate::store::replace(&tmp, path)?;
     Ok(())
 }
+fn sync_voices(m: &Memory, voices: &Voices, path: &Path, persist: bool) -> bool {
+    m.saved.store(0, Release);
+    // The editor always belongs to the live voice. Never report success
+    // or play a mix of old and new programs after a partial state transfer.
+    m.state_error.store(2, Release);
+    let Ok(bytes) = snapshot(voices) else {
+        return false;
+    };
+    for v in &voices[..2] {
+        if v.lock().unwrap().load_state(&bytes).is_err() {
+            return false;
+        }
+    }
+    let live = voices[2].lock().unwrap();
+    m.latency.store(live.latency_samples(), Release);
+    drop(live);
+    if persist {
+        if save(&bytes, path).is_err() {
+            m.state_error.store(3, Release);
+            return false;
+        }
+        m.saved.store(1, Release);
+    }
+    m.state_error.store(0, Release);
+    true
+}
+
+#[cfg(all(test, feature = "test-input"))]
+#[test]
+#[ignore = "requires CLEFBOUND_TEST_VST3 pointing to a local Pianoteq 9 installation"]
+fn pianoteq_preset_reaches_both_lesson_voices_and_survives_reload() {
+    let path = PathBuf::from(std::env::var_os("CLEFBOUND_TEST_VST3").unwrap());
+    let state = std::env::temp_dir().join(format!("clefbound-test-{}.state", std::process::id()));
+    assert!(!state.exists());
+    // Same thread model as the instrument helper, without an audio device.
+    unsafe {
+        let _ = CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+    }
+    let link = Link::create(true).unwrap();
+    let voices: Voices = std::array::from_fn(|_| {
+        let mut p = simple::load_plugin_with_settings(&path, 48000., 2048).unwrap();
+        p.start_processing().unwrap();
+        Arc::new(Mutex::new(p))
+    });
+    let parameters = voices[2].lock().unwrap().get_parameters().unwrap();
+    let gain = parameters
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case("volume"))
+        .expect("Pianoteq Volume parameter");
+    let mut buffer = AudioBuffers::new(2, 2, 480, 48000.);
+    for (level, persist) in [(0.23, false), (0.41, true)] {
+        {
+            let mut live = voices[2].lock().unwrap();
+            live.set_parameter(gain.id, level).unwrap();
+            live.process_audio(&mut buffer).unwrap();
+        }
+        assert!(sync_voices(link.mem(), &voices, &state, persist));
+        assert_eq!(persist, state.exists());
+        for voice in &voices {
+            let actual = voice.lock().unwrap().get_parameter(gain.id).unwrap();
+            assert!(
+                (actual - level).abs() < 0.001,
+                "expected {level}, got {actual}"
+            );
+        }
+    }
+    let mut fresh = simple::load_plugin_with_settings(&path, 48000., 2048).unwrap();
+    fresh.load_state(&fs::read(&state).unwrap()).unwrap();
+    fs::remove_file(state).unwrap();
+    assert!((fresh.get_parameter(gain.id).unwrap() - 0.41).abs() < 0.001);
+}
+
 fn editor_loop(link: &Link, voices: &Voices, path: &Path) {
     let m = link.mem();
     let control = {
@@ -275,36 +355,44 @@ fn editor_loop(link: &Link, voices: &Voices, path: &Path) {
                 DispatchMessageW(&msg);
             }
         }
-        let action = m.editor.swap(0, Acquire);
-        if action == 1 && !window.is_open() {
-            if window.open().is_ok() {
+        // is_open() is already false after WM_CLOSE, even though the view
+        // is still attached. Service that request independently of is_open.
+        if window.closed_by_user() {
+            let _ = m.editor.compare_exchange(IDLE, APPLY, Release, Relaxed);
+        }
+        let action = m.editor.load(Acquire);
+        if action == OPEN {
+            if window.is_open() || window.open().is_ok() {
                 m.opened.store(1, Release);
                 m.editor_error.store(0, Release);
+                m.saved.store(0, Release);
                 dirty = true;
             } else {
                 m.editor_error.store(1, Release);
             }
+        } else if matches!(action, APPLY | PREVIEW) && dirty {
+            let closing = action == APPLY || window.closed_by_user();
+            if closing {
+                window.close();
+            }
+            let applied = sync_voices(m, voices, path, closing);
+            if closing {
+                dirty = !applied;
+                m.opened.store(0, Release);
+            }
+        }
+        if action != IDLE {
+            m.editor.store(IDLE, Release);
         }
         if window.is_open() {
             let _ = window.service_platform_events();
-            if action == 2 || window.closed_by_user() {
-                window.close();
-                m.opened.store(0, Release);
-                if save(voices, path, true).is_ok() {
-                    m.saved.store(1, Release);
-                    m.state_error.store(0, Release);
-                    dirty = false;
-                } else {
-                    m.state_error.store(1, Release);
-                }
-            }
         }
     }
-    if window.is_open() {
+    if window.is_open() || window.closed_by_user() {
         window.close();
     }
     if dirty && m.failed.load(Relaxed) == 0 {
-        let _ = save(voices, path, false);
+        let _ = snapshot(voices).and_then(|bytes| save(&bytes, path));
     }
 }
 
@@ -336,12 +424,13 @@ fn run(
                     .into(),
             );
         }
-        if let Some(data) = initial.as_deref().or(saved.as_deref()) {
-            if pl.load_state(data).is_err() {
-                m.state_error.store(1, Release)
-            } else if saved.is_some() {
-                m.saved.store(1, Release)
-            }
+        if let Some(data) = initial.as_deref().or(saved.as_deref())
+            && pl.load_state(data).is_err()
+        {
+            // A failed clone must never keep playing its factory preset
+            // over the restored sound of the live instrument.
+            m.state_error
+                .store(if initial.is_some() { 2 } else { 1 }, Release)
         }
         pl.start_processing()?;
         if initial.is_none() {
@@ -358,6 +447,9 @@ fn run(
         return Ok(());
     }
     let backing = load()?;
+    if saved.is_some() && m.state_error.load(Acquire) == 0 {
+        m.saved.store(1, Release);
+    }
     let voices = [sample, backing, live];
     {
         let p = voices[2].lock().unwrap();

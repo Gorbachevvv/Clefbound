@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { InstrumentStatus, Catalog } from './types'
 import type { Action, AudioStatus, Boot, Changes, Edit, Notice, Page, Prefs, Reply, Snapshot } from './types'
@@ -8,16 +9,17 @@ export const api = {
     events.onmessage = handler
     return invoke<Boot>('subscribe', { events })
   },
-  load: (kind: string) => invoke<Page | null>('load_song', { kind }),
+  load: (kind: string) => invoke<Page | null>('load_song', { kind, title: t('openMidi') }),
   act: (action: Action) => invoke<Reply>('act', { action }),
   edit: (request: Edit) => invoke<Changes>('edit', { request }),
   prefs: (prefs: Prefs) => invoke<void>('preferences', { prefs }),
+  screenKeys: (keys: number[]) => invoke<void>('screen_keys', { keys }),
   status: () => invoke<AudioStatus>('audio_status'),
   listDrivers: () => invoke<string[]>('list_drivers'),
   setDriver: (name: string) => invoke<AudioStatus>('set_driver', { name }),
   listInstruments: () => invoke<Catalog>('instruments'),
   instrumentStatus: () => invoke<InstrumentStatus>('instrument_status'),
-  instrument: (action: string) => invoke<InstrumentStatus>('instrument', { action }),
+  instrument: (action: string) => invoke<InstrumentStatus>('instrument', { action, title: t('openTrusted') }),
 }
 export class Sync {
   offset = 0

@@ -31,12 +31,19 @@ function observe() {
     hud = document.querySelector('canvas[aria-hidden]')
   const gl = canvas.getContext('webgl2')
   const upload = gl.bufferSubData
-  const metrics = (window.metrics = { frames: 0, text: [], strike: 0, inset: 0 })
+  const metrics = (window.metrics = { frames: 0, text: [], strike: 0, inset: 0, hands: false })
+  // Only the 3D hands render to a separate framebuffer before compositing.
+  const bind = gl.bindFramebuffer
+  gl.bindFramebuffer = function (target, buffer) {
+    if (target === gl.FRAMEBUFFER && buffer) metrics.hands = true
+    return bind.call(this, target, buffer)
+  }
   const ink = hud.getContext('2d')
   const clear = ink.clearRect,
     print = ink.fillText
   ink.clearRect = function (...args) {
     metrics.text = []
+    metrics.hands = false
     return clear.apply(this, args)
   }
   ink.fillText = function (value, x, y, ...args) {
@@ -101,12 +108,22 @@ async function run(restored) {
       const canvas = box('canvas'),
         overlay = box('canvas[aria-hidden]')
       const errors = []
+      const gl = canvas.getContext('webgl2')
+      const error = gl.getError()
+      if (error !== gl.NO_ERROR) errors.push(['piano roll', 'WebGL', error])
       for (const s of ['header', '.timeline', '.readout', '.rail']) {
         const el = box(s)
         if (el.scrollWidth > el.clientWidth + 1 && s !== '.rail')
           errors.push([s, el.clientWidth, el.scrollWidth])
       }
       const buttons = [...document.querySelectorAll('header button,.timeline button')]
+      const sheet = box('.timeline > button.sheet')
+      if (sheet?.innerText.trim() !== 'Ноты' || sheet !== box('.timeline').firstElementChild)
+        errors.push(['Ноты', 'expected at start of timeline'])
+      for (const b of buttons) {
+        if (['Аппликатура', 'Уместить', '88 клавиш'].includes(b.textContent.trim()))
+          errors.push([b.textContent.trim(), 'duplicate toolbar action'])
+      }
       const boxes = buttons.map((b) => b.getBoundingClientRect())
       for (let i = 0; i < buttons.length; i++) {
         const a = boxes[i],
@@ -154,7 +171,9 @@ async function run(restored) {
     if (restored) {
       await size(1280, 720)
       await page.locator('.home').waitFor()
-      assert.equal(await page.locator('.keys .white span').first().textContent(), 'C1')
+      await inject([144, 24, 55])
+      await page.locator('.midi').getByText('C1', { exact: true }).waitFor()
+      await inject([128, 24, 0])
       await click(key)
       await btn(leave).waitFor()
       await press('Escape')
@@ -172,6 +191,8 @@ async function run(restored) {
       await title('Настройки')
       await click('Вид')
       assert.equal(await btn('C, D, E').getAttribute('aria-pressed'), 'true')
+      assert.equal(await page.getByLabel('Тёмные полосы над чёрными клавишами').isChecked(), false)
+      assert.equal(await page.getByLabel('Метки педали из MIDI').isChecked(), false)
       await escape()
       results.captions.restored = true
       report()
@@ -184,6 +205,7 @@ async function run(restored) {
     near(base.unit, 1510 / 52)
     await take('initial')
     const ru = (await metrics()).text.map(([t]) => t)
+    assert(!ru.includes('Ped.'), 'The dense exercise has no sustain controller')
     for (const text of ['До', 'Соль', 'Ля♯', 'Ре♯']) assert(ru.includes(text), text)
     assert(!ru.includes('До4'), 'The lesson keyboard has no octave labels since 1.2.1')
     assert(!ru.includes('Л') && !ru.includes('П'))
@@ -201,7 +223,8 @@ async function run(restored) {
     await check('after-escape')
     assert.deepEqual(rect(), start)
 
-    await title('Уместить фрагмент')
+    await title('Масштаб клавиатуры')
+    await click('Уместить фрагмент')
     const zoom = await check('fit')
     assert(zoom.unit > base.unit)
     assert((await metrics()).text.some(([label]) => label === 'Соль'))
@@ -249,7 +272,8 @@ async function run(restored) {
     await btn(key).waitFor()
     assert.deepEqual(await checkKnobs('zoom-panel-restored'), originalKnobs)
     await escape()
-    await title('Все 88 клавиш')
+    await title('Масштаб клавиатуры')
+    await click('Все 88 клавиш')
     const back = await check('all-keys')
     near(back.unit, base.unit)
     windowAction('minimize')
@@ -274,6 +298,17 @@ async function run(restored) {
     }
     await size(1280, 720)
     const desktop = await check('standard')
+    assert((await metrics()).hands)
+    await click('В темпе')
+    await check('timed-no-hands', 6)
+    assert(!(await metrics()).hands)
+    await take('timed-no-hands')
+    await click('Разбор')
+    await check('study-hands')
+    assert((await metrics()).hands)
+    await click('Показ')
+    await check('show-hands')
+    assert((await metrics()).hands)
     const canvas = page.locator('canvas').first()
     const box = await canvas.boundingBox()
     const strike = desktop.strike,
@@ -288,11 +323,26 @@ async function run(restored) {
     await title('Настройки')
     await click('Вид')
     assert.equal(await btn('До, Ре, Ми').getAttribute('aria-pressed'), 'true')
+    const lanes = page.getByLabel('Тёмные полосы над чёрными клавишами')
+    assert.equal(await lanes.isChecked(), true)
+    await lanes.uncheck()
+    const pedal = page.getByLabel('Метки педали из MIDI')
+    assert.equal(await pedal.isChecked(), true)
+    await pedal.uncheck()
     assert.equal(await page.getByLabel('Непрозрачность кистей').inputValue(), '61')
     await click('C, D, E')
     await take('preferences')
     await page.getByLabel('Показывать руки').uncheck()
     await check('hands-off', 6)
+    await escape()
+    await click('В темпе')
+    await click('Разбор')
+    await check('study-hands-off', 6)
+    assert(!(await metrics()).hands)
+    await click('Показ')
+    await title('Настройки')
+    await click('Вид')
+    assert(!(await page.getByLabel('Показывать руки').isChecked()))
     await page.getByLabel('Показывать руки').check()
     await escape()
     await check('hands-on')

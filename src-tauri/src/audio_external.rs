@@ -26,6 +26,7 @@ pub(super) struct External {
     tail: usize,
     pedal: bool,
     overflow: bool,
+    stalled_frames: usize,
 }
 impl Default for External {
     fn default() -> Self {
@@ -46,6 +47,7 @@ impl Default for External {
             pedal: false,
             tail: 0,
             overflow: false,
+            stalled_frames: 0,
         }
     }
 }
@@ -60,6 +62,9 @@ impl External {
         }
         self.next_events.clear();
         self.overflow = false;
+        self.stalled_frames = 0;
+        self.stereo.fill(0.);
+        self.click_at = 0;
         self.pending.clear();
         self.active = [false; 3];
         self.down.fill(0);
@@ -181,6 +186,29 @@ impl External {
             link.mem().failed.store(2, Relaxed);
             return;
         }
+        // A sample library can briefly block its processor when a preset
+        // changes. Keep note-offs and pedal changes for the next free slot
+        // without playing stale PCM or prematurely switching to the piano.
+        let m = link.mem();
+        if link.vst
+            && m.sent
+                .load(Relaxed)
+                .saturating_sub(m.processed.load(Acquire))
+                >= SLOTS as u64
+        {
+            self.stalled_frames += self.frames;
+            self.pending.clear();
+            self.clicks.fill(0.);
+            m.dropouts.fetch_add(1, Relaxed);
+            for event in &mut self.next_events {
+                event.frame = 0;
+            }
+            if self.stalled_frames > self.tail / 6 {
+                m.failed.store(2, Relaxed);
+            }
+            return;
+        }
+        self.stalled_frames = 0;
         for i in 0..3 {
             if self.active[i] && self.down[i] == 0 && !(i == 2 && self.pedal) {
                 self.quiet[i] += self.frames;

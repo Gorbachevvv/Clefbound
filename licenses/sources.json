@@ -4,5 +4,6 @@
   "midly": "https://raw.githubusercontent.com/negamartin/midly/816cb2a585b4d5d1fd7aeb0cb35668f21dc00869/LICENSE",
   "rustysynth": "https://raw.githubusercontent.com/sinshu/rustysynth/8aa60afb3c14be0fd53d3ef40ef44a7ff8b72a45/LICENSE.txt",
   "webview2-com": "https://raw.githubusercontent.com/wravery/webview2-rs/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE",
-  "com-scrape-types": "https://raw.githubusercontent.com/coupler-rs/vst3-rs/33f1859fbdcfa247c1fdd17d565cb5285860e4ce/LICENSE-MIT"
+  "com-scrape-types": "https://raw.githubusercontent.com/coupler-rs/vst3-rs/33f1859fbdcfa247c1fdd17d565cb5285860e4ce/LICENSE-MIT",
+  "tauri-plugin": "https://raw.githubusercontent.com/tauri-apps/tauri/e8a798648533627cda58889c09ec970a47e56dc8/LICENSE-MIT"
 }

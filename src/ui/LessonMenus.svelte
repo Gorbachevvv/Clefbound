@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { nativeText, laneName } from '../nativeText'
+  import { t } from '../i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import {
     FolderOpen,
@@ -77,18 +79,18 @@
   } = $props()
   const parts: Part[] = ['auto', 'left', 'right', 'back', 'off']
   const hands: Part[] = ['auto', 'left', 'right']
-  const titles: Record<string, string> = {
-    file: 'Пьеса',
-    bar: 'Такт и фрагмент',
-    speed: 'Скорость',
-    parts: 'Какие руки играете вы',
-    tracks: 'Дорожки и каналы',
-    zoom: 'Клавиатура',
-    note: 'Аппликатура',
-    join: 'Соединить руки',
-    history: 'Последние проходы',
-    notes: 'Ноты в такте',
-  }
+  const titles: Record<string, string> = $derived({
+    file: t('piece'),
+    bar: t('range'),
+    speed: t('speed'),
+    parts: t('yourHands'),
+    tracks: t('tracks'),
+    zoom: t('keyboard'),
+    note: t('fingering'),
+    join: t('join'),
+    history: t('recent'),
+    notes: t('notesInBar'),
+  })
   const wide = $derived(['tracks', 'history', 'notes', 'join'].includes(name))
   const now = $derived(barAt(song, snap.pos))
   let measure = $state(1),
@@ -139,7 +141,7 @@
     changeView({ first, count })
   }
   function partLabel(p: Part) {
-    return p === 'auto' ? 'Авто' : handName[p]
+    return p === 'auto' ? t('auto') : handName(p)
   }
   async function pin(reset = false) {
     if (!note) return
@@ -156,7 +158,8 @@
 {#snippet measureRange()}
   <div class="row range-inputs">
     <label>
-      С такта <input
+      {t('from')}
+      <input
         type="number"
         min="1"
         max={song.bars.length}
@@ -167,7 +170,8 @@
       />
     </label>
     <label>
-      По такт <input
+      {t('to')}
+      <input
         type="number"
         min={a || 1}
         max={song.bars.length}
@@ -192,34 +196,37 @@
       }
     }}
   >
-    <Undo2 size={16} /> Отменить правку
+    <Undo2 size={16} />
+    {t('undo')}
   </button>
 {/snippet}
 <Panel
   title={name === 'note' && note
     ? noteName(note.pitch, prefs.noteNames, prefs.showSheet ? song.bars[note.bar].fifths : undefined) +
-      ' · Такт ' +
+      ' · ' +
+      t('bar') +
+      ' ' +
       (note.bar + 1)
-    : (titles[name] ?? 'Урок')}
+    : (titles[name] ?? t('lesson'))}
   width={wide ? 592 : name === 'parts' ? 392 : 356}
   anchor={wide ? null : anchor}
   {point}
   {close}
 >
   {#if name === 'file'}
-    <p class="filename">{song.title}</p>
+    <p class="filename">{song.demo ? t('demo') : song.title}</p>
     <div class="items">
-      <button onclick={() => open('open')}><FolderOpen size={18} /> Открыть MIDI</button>
-      <button onclick={() => choose('tracks')}><ListMusic size={18} /> Дорожки и каналы</button>
-      <button onclick={() => choose('notes')}><BookOpen size={18} /> Изменить аппликатуру</button>
-      <button onclick={() => choose('history')}><History size={18} /> История занятий</button>
-      <button onclick={home}><House size={18} /> На главный экран</button>
+      <button onclick={() => open('open')}><FolderOpen size={18} /> {t('openMidi')}</button>
+      <button onclick={() => choose('tracks')}><ListMusic size={18} /> {t('tracks')}</button>
+      <button onclick={() => choose('notes')}><BookOpen size={18} /> {t('editFingers')}</button>
+      <button onclick={() => choose('history')}><History size={18} /> {t('history')}</button>
+      <button onclick={home}><House size={18} /> {t('home')}</button>
     </div>
-    {#each song.alerts as alert}<p class="hint">{alert}</p>{/each}
+    {#each song.alerts as alert}<p class="hint">{nativeText(alert)}</p>{/each}
   {:else if name === 'bar'}
     <form class="row" onsubmit={pickBar}>
       <input
-        aria-label="Номер такта"
+        aria-label={t('barNumber')}
         data-start
         type="number"
         min="1"
@@ -228,26 +235,28 @@
         bind:value={measure}
         required
       />
-      <span class="muted">из {song.bars.length}</span>
+      <span class="muted">{t('of')} {song.bars.length}</span>
       <div class="spacer"></div>
-      <button class="primary">Перейти</button>
+      <button class="primary">{t('go')}</button>
     </form>
     <p class="hint">
-      {clockText(snap.pos)} из {clockText(song.duration)} · Размер {song.bars[now].beats}/{song.bars[now]
-        .denom}
+      {clockText(snap.pos)}
+      {t('of')}
+      {clockText(song.duration)} · {t('meter')}
+      {song.bars[now].beats}/{song.bars[now].denom}
     </p>
     <hr />
     {@render measureRange()}
     <div class="actions">
-      <button disabled={!!invalid} class="secondary" onclick={() => applyRange(false)}>Выделить</button>
-      <button disabled={!!invalid} class="primary" onclick={() => applyRange(true)}>Повторять</button>
+      <button disabled={!!invalid} class="secondary" onclick={() => applyRange(false)}>{t('select')}</button>
+      <button disabled={!!invalid} class="primary" onclick={() => applyRange(true)}>{t('loopIt')}</button>
     </div>
-    <p class="hint">A и B задают начало и конец отрезка. Клавиша R начинает заново.</p>
+    <p class="hint">{t('rangeHelp')}</p>
   {:else if name === 'speed'}
     <div class="row">
       <input
         class="slider"
-        aria-label="Скорость"
+        aria-label={t('speed')}
         data-start
         type="range"
         min="25"
@@ -274,9 +283,7 @@
         </button>{/each}
     </div>
     <p class="hint">
-      {locked
-        ? 'Чтобы изменить скорость между проходами, нажмите паузу.'
-        : 'Высота звука остаётся прежней. 100% — исходный темп.'}
+      {locked ? t('speedLocked') : t('speedHelp')}
     </p>
   {:else if name === 'parts'}
     <div class="group wide">
@@ -287,11 +294,12 @@
             close()
           }}
         >
-          {handName[h]}
+          {handName(h)}
         </button>{/each}
     </div>
     <label class="volume">
-      Вторая партия <input
+      {t('backing')}
+      <input
         type="range"
         min="0"
         max="100"
@@ -302,8 +310,8 @@
       {Math.round(prefs.backing * 100)}%
     </label>
     <div class="items">
-      <button onclick={() => choose('tracks')}><ListMusic size={18} /> Назначить дорожки и каналы</button>
-      <button onclick={() => choose('notes')}><BookOpen size={18} /> Изменить аппликатуру</button>
+      <button onclick={() => choose('tracks')}><ListMusic size={18} /> {t('assignTracks')}</button>
+      <button onclick={() => choose('notes')}><BookOpen size={18} /> {t('editFingers')}</button>
     </div>
   {:else if name === 'zoom'}
     <div class="items">
@@ -313,7 +321,8 @@
           close()
         }}
       >
-        <FoldHorizontal size={18} /> Уместить фрагмент
+        <FoldHorizontal size={18} />
+        {t('fit')}
       </button>
       <button
         onclick={() => {
@@ -321,11 +330,13 @@
           close()
         }}
       >
-        <RectangleHorizontal size={18} /> Все 88 клавиш
+        <RectangleHorizontal size={18} />
+        {t('allKeys')}
       </button>
     </div>
     <label class="line">
-      Приближение <input
+      {t('magnify')}
+      <input
         type="range"
         min={minKeys}
         max="52"
@@ -334,7 +345,8 @@
       />
     </label>
     <label class="line">
-      Сдвиг <input
+      {t('pan')}
+      <input
         type="range"
         min="0"
         max={52 - view.count}
@@ -343,47 +355,47 @@
         oninput={(e) => changeView({ first: e.currentTarget.valueAsNumber, count: view.count })}
       />
     </label>
-    <p class="hint">Во время игры диапазон закреплён.</p>
+    <p class="hint">{t('fixed')}</p>
   {:else if name === 'tracks'}
     <p class="hint">
-      Прослушайте нужный канал. При автоматическом разделении учитываются соседние голоса, аккорды и положение
-      рук.
+      {t('tracksHelp')}
     </p>
     <div class="lanes">
       {#each song.lanes as lane}
         <div class="row lane">
           <button
             class="icon"
-            title={opts.preview === lane.id
-              ? 'Прекратить прослушивание'
-              : 'Прослушать канал ' + (lane.channel + 1)}
+            title={opts.preview === lane.id ? t('stopPreview') : t('preview') + ' ' + (lane.channel + 1)}
             onclick={() => preview(opts.preview === lane.id ? null : lane.id)}
           >
             {#if opts.preview === lane.id}<Pause size={17} />{:else}<Headphones size={17} />{/if}
           </button>
           <div class="ellipsis spacer">
-            {lane.name}<small class="block">
-              Дорожка {lane.track + 1} · Канал {lane.channel + 1} · Нот {lane.count}
+            {laneName(lane, song.demo)}<small class="block">
+              {t('track')}
+              {lane.track + 1} · {t('channel')}
+              {lane.channel + 1} · {t('noteCount')}
+              {lane.count}
             </small>
           </div>
           <select
-            aria-label={'Дорожка ' + (lane.track + 1) + ', канал ' + (lane.channel + 1)}
+            aria-label={t('track') + ' ' + (lane.track + 1) + ', ' + t('channel') + ' ' + (lane.channel + 1)}
             disabled={editing}
             value={lane.choice}
             onchange={(e) => edit({ type: 'lane', id: lane.id, part: e.currentTarget.value as Part })}
           >
             {#each parts as p}<option value={p}>
                 {p === 'auto'
-                  ? 'Авто · ' + (lane.guess === 'auto' ? 'Разделить' : partLabel(lane.guess))
+                  ? t('auto') + ' · ' + (lane.guess === 'auto' ? t('split') : partLabel(lane.guess))
                   : partLabel(p)}
               </option>{/each}
           </select>
         </div>
       {/each}
     </div>
-    <h3>Назначить весь отрезок A–B</h3>
+    <h3>{t('assignRange')}</h3>
     <div class="row range-edit">
-      <select aria-label="Партия отрезка" bind:value={rangePart}>
+      <select aria-label={t('partRange')} bind:value={rangePart}>
         {#each parts as p}<option value={p}>{partLabel(p)}</option>{/each}
       </select>
       <button
@@ -391,48 +403,54 @@
         disabled={editing}
         onclick={() => edit({ type: 'range', a: opts.a, b: opts.b, part: rangePart })}
       >
-        Применить к отрезку
+        {t('applyRange')}
       </button>
     </div>
     {#if conflicts.length}<button class="attention" onclick={() => selectNote(conflicts[0])}>
-        Спорных нот · {conflicts.length}. Исправить первую
+        {t('conflicts', { n: conflicts.length })}
       </button>{/if}
-    <div class="actions">{@render undoButton()}<button class="primary" onclick={close}>Готово</button></div>
+    <div class="actions">
+      {@render undoButton()}<button class="primary" onclick={close}>{t('done')}</button>
+    </div>
   {:else if name === 'note' && note}
-    <p class="hint">{song.lanes[note.lane].name} · Канал {song.lanes[note.lane].channel + 1}</p>
+    <p class="hint">
+      {laneName(song.lanes[note.lane], song.demo)} · {t('channel')}
+      {song.lanes[note.lane].channel + 1}
+    </p>
     {#if note.conflict}<p class="attention">
-        Такое сочетание трудно взять одной рукой. Перенесите ноту в другую партию или освободите занятый
-        палец.
+        {t('difficult')}
       </p>{/if}
     <label class="line">
-      Партия<select bind:value={hand}>
+      {t('part')}<select bind:value={hand}>
         {#each parts as p}<option value={p}>{partLabel(p)}</option>{/each}
       </select>
     </label>
     {#if hand === 'left' || hand === 'right'}
-      <h3>Палец</h3>
+      <h3>{t('finger')}</h3>
       <div class="group wide">
         {#each [0, 1, 2, 3, 4, 5] as n}<button aria-pressed={finger === n} onclick={() => (finger = n)}>
-            {n || 'Авто'}
+            {n || t('auto')}
           </button>{/each}
       </div>
-      <p class="hint">1 — большой, 5 — мизинец. Предложенная аппликатура допускает другие варианты.</p>
+      <p class="hint">{t('fingerNumbers')}</p>
     {/if}
     <div class="actions">
-      <button class="secondary" disabled={editing} onclick={() => pin(true)}>Сбросить</button><button
+      <button class="secondary" disabled={editing} onclick={() => pin(true)}>{t('reset')}</button><button
         disabled={editing}
         class="primary"
         onclick={() => pin()}
       >
-        Закрепить
+        {t('pin')}
       </button>
     </div>
     {#if undo}<div class="actions">{@render undoButton()}</div>{/if}
   {:else if name === 'notes'}
     <label class="row">
-      Такт <input type="number" min="1" max={song.bars.length} bind:value={measure} /> из {song.bars.length}
+      {t('bar')} <input type="number" min="1" max={song.bars.length} bind:value={measure} />
+      {t('of')}
+      {song.bars.length}
     </label>
-    <p class="hint">Выберите ноту здесь или нажмите на её полоску во время паузы.</p>
+    <p class="hint">{t('pickNote')}</p>
     <div class="note-list">
       {#each barNotes as n}
         <button onclick={() => selectNote(n)}>
@@ -441,16 +459,21 @@
           </b><span>{preciseTime(n.start)}</span><span>
             {partLabel(n.part)}
           </span><span class={{ conflict: n.conflict }}>
-            {n.conflict ? 'Проверить' : n.finger ? 'Палец ' + n.finger + (n.pinned ? ' · задан' : '') : '—'}
+            {n.conflict
+              ? t('check')
+              : n.finger
+                ? t('finger') + ' ' + n.finger + (n.pinned ? ' · ' + t('pinned') : '')
+                : '—'}
           </span>
         </button>
-      {:else}<p class="hint">В этом такте нет новых нот.</p>{/each}
+      {:else}<p class="hint">{t('noNotes')}</p>{/each}
     </div>
-    <div class="actions">{@render undoButton()}<button class="primary" onclick={close}>Готово</button></div>
+    <div class="actions">
+      {@render undoButton()}<button class="primary" onclick={close}>{t('done')}</button>
+    </div>
   {:else if name === 'join'}
     <p>
-      Послушайте обе партии, сыграйте каждую по отдельности и соедините их с ожиданием. В конце проверьте себя
-      без остановок.
+      {t('joinHelp')}
     </p>
     <div class="row presets">
       <button
@@ -460,7 +483,7 @@
           b = a
         }}
       >
-        Этот такт
+        {t('thisBar')}
       </button>
       <button
         class="secondary"
@@ -469,27 +492,25 @@
           b = Math.min(song.bars.length, a + 1)
         }}
       >
-        Этот и следующий
+        {t('twoBars')}
       </button>
     </div>
     {@render measureRange()}
     <p class="hint">
-      Для первого прохода вместе предложим 50% исходной скорости. Каждый этап можно повторить или пропустить.
+      {t('halfSpeed')}
     </p>
     {#if !connected}
       <div class="midi-help">
-        <p class="hint">
-          Показ работает без инструмента. Для игры с ожиданием подключите пианино по USB-MIDI.
-        </p>
-        <button class="secondary" onclick={() => choose('settings')}>Проверить MIDI</button>
+        <p class="hint">{t('mouse')}</p>
+        <button class="secondary" onclick={() => choose('settings')}>{t('checkMidi')}</button>
       </div>
     {/if}
     <div class="actions">
       <button disabled={!!invalid} class="secondary" onclick={() => startStage(4, range())}>
-        Сразу вместе
+        {t('jumpIn')}
       </button>
       <button disabled={!!invalid} class="primary" onclick={() => startStage(1, range())}>
-        Начать с показа
+        {t('startDemo')}
       </button>
     </div>
   {:else if name === 'history'}
@@ -498,11 +519,11 @@
         <span>
           {new Date(record.date * 1000).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}
         </span>
-        <span>Т. {barAt(song, record.start) + 1}–{barAt(song, record.end - 0.01) + 1}</span>
-        <span>{handName[record.part]}</span>
-        <span>{record.speed}%</span><strong>{record.percent}% вовремя</strong>
+        <span>{t('bar')} {barAt(song, record.start) + 1}–{barAt(song, record.end - 0.01) + 1}</span>
+        <span>{handName(record.part)}</span>
+        <span>{record.speed}%</span><strong>{record.percent}% {t('onTime')}</strong>
       </div>
-    {:else}<p class="hint">Здесь появятся результаты после первого прохода в режиме «В темпе».</p>{/each}
+    {:else}<p class="hint">{t('emptyHistory')}</p>{/each}
   {/if}
 </Panel>
 

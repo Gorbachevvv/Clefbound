@@ -44,6 +44,7 @@ instrument.bin
 *.pfx
 *.p12
 *.key
+*.key.password.xml
 
 # Тесты, кэши Python и временные файлы
 /coverage/

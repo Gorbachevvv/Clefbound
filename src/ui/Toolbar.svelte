@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte'
   import {
     Play,
     Pause,
@@ -10,10 +11,8 @@
     Metronome,
     Hand,
     Piano,
-    Volume2,
-    VolumeX,
   } from '@lucide/svelte'
-  import { active, handName, modeName, tempoAt } from '../types'
+  import { active, handName, tempoAt } from '../types'
   import type { Song, Practice, Snapshot, Mode, Ports } from '../types'
   import ScreenButton from './ScreenButton.svelte'
   let {
@@ -26,8 +25,6 @@
     step,
     configure,
     train,
-    live = false,
-    monitor,
     fullscreen,
     screen,
   }: {
@@ -40,8 +37,6 @@
     step: (d: number) => void
     configure: (patch: Partial<Practice>) => void
     train: () => void
-    live?: boolean
-    monitor?: () => void
     fullscreen: boolean
     screen: () => void
   } = $props()
@@ -49,48 +44,51 @@
   const running = $derived(active(snap))
   const pos = $derived(snap.phase === 'ended' ? Math.max(0, snap.pos - 0.01) : snap.pos)
   const bpm = $derived(Math.round((tempoAt(song, pos) * opts.speed) / 100))
-  const tutorLabel = $derived(opts.stage ? 'Выйти из урока' : 'Соединить руки')
+  const tutorLabel = $derived(opts.stage ? t('exitLesson') : t('join'))
 </script>
 
 <header>
   <button
     class="file"
-    title={song.title + (ports.connected ? ' · ' + ports.connected : '') + ' · Открыть или выбрать пьесу'}
+    title={(song.demo ? t('demo') : song.title) +
+      (ports.connected ? ' · ' + ports.connected : '') +
+      ' · ' +
+      t('chooseSong')}
     onclick={(e) => panel('file', e.currentTarget)}
   >
     <FolderOpen size={19} />
     <span class="ellipsis">
-      {song.title}
+      {song.demo ? t('demo') : song.title}
       <small>
-        <Piano size={14} /><span class="ellipsis">{ports.connected ?? 'Нет MIDI-входа'}</span>
+        <Piano size={14} /><span class="ellipsis">{ports.connected ?? t('noMidi')}</span>
       </small>
     </span>
   </button>
 
   <div class="row lesson-controls">
-    <div class="row transport" role="group" aria-label="Воспроизведение">
-      <button class="icon" title="Предыдущее вступление" onclick={() => step(-1)}>
+    <div class="row transport" role="group" aria-label={t('playback')}>
+      <button class="icon" title={t('prev')} onclick={() => step(-1)}>
         <StepBack size={18} />
       </button>
       <button
         class="primary icon go"
-        aria-label={running ? 'Пауза' : 'Играть'}
-        title={running ? 'Пауза · Пробел' : 'Играть · Пробел'}
+        aria-label={running ? t('pause') : t('play')}
+        title={running ? t('pause') + ' · ' + t('space') : t('play') + ' · ' + t('space')}
         onclick={toggle}
       >
         {#if running}<Pause size={18} fill="currentColor" />{:else}<Play size={18} fill="currentColor" />{/if}
       </button>
-      <button class="icon" title="Следующее вступление" onclick={() => step(1)}>
+      <button class="icon" title={t('next')} onclick={() => step(1)}>
         <StepForward size={18} />
       </button>
     </div>
     <div class="row tempo">
-      <button class="speed" title="Скорость" onclick={(e) => panel('speed', e.currentTarget)}>
+      <button class="speed" title={t('speed')} onclick={(e) => panel('speed', e.currentTarget)}>
         {opts.speed}% <small>{bpm} BPM</small>
       </button>
       <button
         class="icon"
-        title="Метроном"
+        title={t('metro')}
         aria-pressed={opts.metro}
         onclick={() => configure({ metro: !opts.metro })}
       >
@@ -98,25 +96,25 @@
       </button>
     </div>
     <i aria-hidden="true"></i>
-    <div class="group" role="group" aria-label="Режим занятия">
+    <div class="group" role="group" aria-label={t('mode')}>
       {#each modes as mode}
         <button
           aria-pressed={opts.mode === mode}
           onclick={() => configure({ mode, stage: 0, preview: null })}
         >
-          {modeName[mode]}
+          {t(mode)}
         </button>
       {/each}
     </div>
     <div class="row tools">
       <button
-        title="Руки и дорожки"
-        aria-label={'Руки и дорожки · ' + handName[opts.hand]}
+        title={t('handsTracks')}
+        aria-label={t('handsTracks') + ' · ' + handName(opts.hand)}
         class="part"
         onclick={(e) => panel('parts', e.currentTarget)}
       >
         <Hand size={17} />
-        {handName[opts.hand]}<ChevronDown size={14} />
+        {handName(opts.hand)}<ChevronDown size={14} />
       </button>
     </div>
   </div>
@@ -128,22 +126,11 @@
       title={tutorLabel}
       onclick={train}
     >
-      <span>{tutorLabel}</span><span>{opts.stage ? 'Выйти' : 'Вместе'}</span>
+      <span>{tutorLabel}</span><span>{opts.stage ? t('exit') : t('together')}</span>
     </button>
     <i aria-hidden="true"></i>
     <div class="row utilities">
-      {#if monitor}
-        <button
-          class="icon monitor"
-          aria-label="Мои ноты на ПК"
-          aria-pressed={live}
-          title={live ? 'Мои ноты звучат на ПК · выключить' : 'Мои ноты на ПК выключены · включить'}
-          onclick={monitor}
-        >
-          {#if live}<Volume2 size={19} />{:else}<VolumeX size={19} />{/if}
-        </button>
-      {/if}
-      <button class="icon" title="Настройки" onclick={(e) => panel('settings', e.currentTarget)}>
+      <button class="icon" title={t('settings')} onclick={(e) => panel('settings', e.currentTarget)}>
         <Settings2 size={20} />
       </button>
       <ScreenButton {fullscreen} {screen} />
@@ -227,13 +214,6 @@
     height: clamp(36px, 3.72vw, 40px);
     width: clamp(36px, 3.72vw, 40px);
   }
-  .monitor[aria-pressed='false'] {
-    color: #e6b49b;
-  }
-  .monitor[aria-pressed='true']:not(:hover) {
-    background: transparent;
-    color: var(--left);
-  }
   header button {
     transition: none;
   }
@@ -243,7 +223,7 @@
   .tutor {
     background: #324039;
     color: #c5e0cc;
-    width: clamp(72px, 26vw - 151px, 142px);
+    min-width: clamp(72px, 26vw - 151px, 142px);
     padding: 0 6px;
     font-weight: 610;
   }

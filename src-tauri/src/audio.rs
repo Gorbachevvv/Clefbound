@@ -205,6 +205,7 @@ enum Message {
     Metro(bool),
     Mix(Mix),
     Input(KeyInput),
+    Screen(KeyInput),
 }
 #[derive(Default)]
 pub struct Metrics {
@@ -217,6 +218,7 @@ pub struct Metrics {
     gaps: AtomicU64,
     queue_full: AtomicU64,
     reset: AtomicBool,
+    switching: AtomicBool,
 }
 #[derive(Clone, Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -301,7 +303,18 @@ impl Output {
         self.configure(prefs);
     }
     pub(crate) fn attach(&self, link: Option<Arc<Link>>) {
-        self.push(Message::Instrument(link))
+        // Never acknowledge a new instrument while the mixer is still
+        // routed to its predecessor, even in a flood of MIDI input.
+        if self.queue.force_push(Message::Instrument(link)).is_some() {
+            self.stats.queue_full.fetch_add(1, Relaxed);
+            self.stats.reset.store(true, Relaxed);
+        }
+    }
+    pub(crate) fn switching(&self, loading: bool) {
+        self.stats.switching.store(loading, Relaxed);
+    }
+    pub(crate) fn is_switching(&self) -> bool {
+        self.stats.switching.load(Relaxed)
     }
     pub(crate) fn audition(&self, now: f64) {
         let note = Event {
@@ -348,7 +361,20 @@ impl Output {
         self.push(Message::Mix(Mix::from(p)))
     }
     pub fn input(&self, e: KeyInput) {
-        self.push(Message::Input(e))
+        self.play_input(e, false)
+    }
+    pub(crate) fn play_input(&self, e: KeyInput, screen: bool) {
+        // A newly opened device may still be restoring a VST3. Don't
+        // start a note on its temporary piano or on the outgoing patch.
+        // Always forward releases, so cancel cannot strand a held key.
+        if self.is_switching() && matches!(e, KeyInput::On(..) | KeyInput::Pedal(true)) {
+            return;
+        }
+        self.push(if screen {
+            Message::Screen(e)
+        } else {
+            Message::Input(e)
+        })
     }
 }
 const BLOCK: usize = 32;
@@ -442,18 +468,16 @@ impl Mixer {
             Message::Stop => self.silence(),
             Message::Metro(on) => self.metro = on,
             Message::Mix(mix) => {
-                if !mix.monitor {
-                    if self.mix.monitor {
-                        self.external.clear(2, true);
-                    }
+                if self.mix.monitor && !mix.monitor {
+                    self.external.clear(2, true);
                     self.synth[2].reset()
                 }
                 self.mix = mix
             }
-            Message::Input(e) => {
-                if !self.mix.monitor {
-                    return;
-                }
+            // Monitoring applies only to the physical instrument, which may
+            // have its own speakers. Screen keys always use the selected voice.
+            Message::Input(_) if !self.mix.monitor => (),
+            Message::Input(e) | Message::Screen(e) => {
                 if self.external.enabled() {
                     match e {
                         KeyInput::On(k, v) => self.external.note(2, k, v),
@@ -610,7 +634,7 @@ impl Mixer {
                 if self.external.enabled() {
                     break;
                 }
-                if (bus == 2 && !self.mix.monitor) || (bus != 2 && self.plan.is_none()) {
+                if bus != 2 && self.plan.is_none() {
                     continue;
                 }
                 s.render(&mut a[..frames], &mut b[..frames]);

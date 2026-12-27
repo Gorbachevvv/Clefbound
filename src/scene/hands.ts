@@ -1,3 +1,4 @@
+import { t } from '../i18n.svelte'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -260,7 +261,7 @@ export class Hands {
     }
     const mesh = gltf.scene.getObjectByProperty('isSkinnedMesh', true) as T.SkinnedMesh
     if (!mesh.geometry.getAttribute('weights_1') || !mesh.geometry.getAttribute('joints_1'))
-      throw new Error('В модели кисти отсутствует второй набор весов.')
+      throw new Error(t('assetError'))
     const base = mesh.material as T.Material
     const mirrored = clone(gltf.scene)
     base.dispose()

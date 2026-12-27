@@ -1,6 +1,7 @@
+import { t } from '../i18n.svelte'
 import type { Note, NoteNames } from '../types'
 import { spell } from '../sheet/pitch'
-import { WHITE_DEPTH } from './dimensions'
+import { BLACK_DEPTH, WHITE_DEPTH } from './dimensions'
 export const LOW = 21,
   HIGH = 108,
   WHITES = 52
@@ -18,8 +19,17 @@ export function travel(start: number, end: number, pos: number) {
     : 1 - ease((pos - end) / Math.min(68, duration * 0.37))
 }
 const accidental: Record<number, number> = { 1: -0.12, 3: 0.12, 6: -0.15, 8: 0, 10: 0.15 }
+const solfege = new Map<string, string[]>()
 export const pitchClasses = {
-  solfege: ['До', 'До♯', 'Ре', 'Ре♯', 'Ми', 'Фа', 'Фа♯', 'Соль', 'Соль♯', 'Ля', 'Ля♯', 'Си'],
+  get solfege() {
+    const names = t('solfege')
+    const cached = solfege.get(names)
+    if (cached) return cached
+    const [doName, re, mi, fa, sol, la, si] = names.split(' ')
+    const values = [doName, doName + '♯', re, re + '♯', mi, fa, fa + '♯', sol, sol + '♯', la, la + '♯', si]
+    solfege.set(names, values)
+    return values
+  },
   letters: ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'],
 }
 export function pitchName(pitch: number, style: NoteNames = 'solfege', fifths?: number) {
@@ -38,13 +48,14 @@ export interface Key {
   black: boolean
   w: number
 }
+export const BLACK_KEY_WIDTH = 0.585
 let white = -12
 // Positions are in natural key widths. Do not quantize to CSS pixels.
 export const keys: Key[] = Array.from({ length: 128 }, (_, pitch) => {
   const offset = accidental[pitch % 12]
   const black = offset !== undefined
   const x = black ? white + offset : white++ + 0.5
-  return { pitch, black, x, w: black ? 0.585 : 1 }
+  return { pitch, black, x, w: black ? BLACK_KEY_WIDTH : 1 }
 })
 export const keyboard = keys.slice(LOW, HIGH + 1).sort((a, b) => +a.black - +b.black)
 export interface View {
@@ -87,6 +98,17 @@ export function projection(width: number, height: number, view: View, hands = tr
   }
 }
 export type Projection = ReturnType<typeof projection>
+
+// Hit-test in CSS pixels, using the same fractional positions as the renderer.
+export function keyAt(p: Projection, x: number, y: number) {
+  if (x < 0 || x >= p.width || y < p.strike || y >= p.height - p.inset) return
+  const q = x / p.unit + p.first
+  if (y < p.strike + BLACK_DEPTH * p.sy) {
+    const black = keyboard.find((k) => k.black && Math.abs(k.x - q) <= k.w / 2)
+    if (black) return black.pitch
+  }
+  return keyboard[Math.floor(q)]?.pitch
+}
 
 // Bar labels move at the same speed as the notes. Test their score-time
 // strip so that layout stays stable throughout a vertical scroll.

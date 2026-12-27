@@ -32,6 +32,8 @@ pub struct Snapshot {
     pub until: f64,
     pub phase: Phase,
     pub count: u8,
+    pub count_total: u8,
+    pub beat_ms: f64,
     pub epoch: f64,
     pub origin: f64,
     pub group: Option<f64>,
@@ -191,10 +193,12 @@ impl Engine {
             origin: self.clock.start,
             until: if self.running { self.clock.limit } else { pos },
             phase,
-            count: if self.running {
-                self.clock.count_left(wall)
+            count: self.snapshot_count(wall),
+            count_total: self.clock.count,
+            beat_ms: if self.clock.rate > 0. {
+                self.clock.beat / self.clock.rate
             } else {
-                0
+                0.
             },
             group: group.map(|g| g.at),
             expected: vec![],
@@ -449,6 +453,9 @@ impl Engine {
     }
     pub fn input(&mut self, e: KeyInput, wall: f64) {
         self.output.input(e);
+        self.register(e, wall);
+    }
+    pub(crate) fn register(&mut self, e: KeyInput, wall: f64) {
         match e {
             KeyInput::On(key, _) => {
                 let duplicate = self.held[key as usize];

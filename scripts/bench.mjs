@@ -65,7 +65,7 @@ async function calibrate() {
 }
 try {
   await size(width, height)
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   await page.bringToFront()
   if (kind !== 'frames') await inject([1])
   const btn = (t) => page.getByRole('button', { name: t, exact: true })

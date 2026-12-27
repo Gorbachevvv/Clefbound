@@ -1,16 +1,9 @@
 <script lang="ts">
-  import {
-    FoldHorizontal,
-    UnfoldHorizontal,
-    ZoomIn,
-    RotateCcw,
-    ArrowRight,
-    Repeat2,
-    Music,
-  } from '@lucide/svelte'
+  import { t, shortcut } from '../i18n.svelte'
+  import { ZoomIn, RotateCcw, ArrowRight, Repeat2, Music } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import type { Practice, Song, Snapshot } from '../types'
-  import { active, barAt, clockText, preciseTime, upper, stages } from '../types'
+  import { active, barAt, clockText, preciseTime, upper } from '../types'
   import { selectedBars } from '../lesson'
   import { clamp } from '../scene/geometry'
   let {
@@ -20,18 +13,15 @@
     seek,
     configure,
     panel,
-    fit,
     showSheet,
     toggleSheet,
     startStage,
     children,
     scrub,
     scrubbing,
-    zoomed,
   }: {
     children: Snippet
     scrubbing: boolean
-    zoomed: boolean
     scrub: (pos: number | null, commit: boolean) => void
     song: Song
     opts: Practice
@@ -39,7 +29,6 @@
     seek: (p: number, keep: boolean) => void
     configure: (data: Partial<Practice>) => void
     panel: (n: string, elem: HTMLElement) => void
-    fit: () => void
     showSheet: boolean
     toggleSheet: () => void
     startStage: (n: number) => void
@@ -53,7 +42,6 @@
   let lastPosition = 0
   const bar = $derived(barAt(song, snap.phase === 'ended' ? Math.max(0, snap.pos - 0.01) : snap.pos) + 1)
   const digits = $derived(String(song.bars.length).length)
-  const fitLabel = $derived(zoomed ? 'Все 88 клавиш' : 'Уместить фрагмент')
   const a = $derived(drag === 'a' ? preview : opts.a),
     b = $derived(drag === 'b' ? preview : opts.b)
   const ticks = $derived.by(() => {
@@ -145,32 +133,42 @@
 </script>
 
 <div class={['timeline', { scrubbing, guided: !!opts.stage }]}>
+  <button
+    class="sheet"
+    title={t('staff') + ' · ' + shortcut('S / Ы')}
+    aria-label={t('staff')}
+    aria-pressed={showSheet}
+    aria-keyshortcuts="S"
+    onclick={toggleSheet}
+  >
+    <Music size={18} /><span>{t('score')}</span>
+  </button>
   <div class="readout">
     {#if scrubbing}
-      <div class="preview"><span>Перемотка</span> <b>{preciseTime(snap.pos)}</b></div>
+      <div class="preview"><span>{t('seek')}</span> <b>{preciseTime(snap.pos)}</b></div>
     {:else}
       {@render children()}
     {/if}
   </div>
   {#if opts.stage}
-    <div class="row coach" role="group" aria-label="Этапы соединения рук">
-      {#each stages.slice(1) as stage, i}
+    <div class="row coach" role="group" aria-label={t('stages')}>
+      {#each ['listen', 'right', 'left', 'together', 'review'] as const as stage, i}
         <button
           class={{ suggest: snap.phase === 'ended' && opts.stage === i }}
-          title={stage}
+          title={t(stage)}
           aria-pressed={i === opts.stage - 1}
           onclick={() => startStage(i + 1)}
         >
-          <b>{i + 1}</b><span>{stage}</span>
+          <b>{i + 1}</b><span>{t(stage)}</span>
         </button>
       {/each}
-      <button class="icon" title="Повторить этап" onclick={() => startStage(opts.stage)}>
+      <button class="icon" title={t('retryStage')} onclick={() => startStage(opts.stage)}>
         <RotateCcw size={16} />
       </button>
       {#if opts.stage < 5}<button
           class="icon"
-          title="Следующий этап"
-          aria-label="Следующий этап"
+          title={t('nextStage')}
+          aria-label={t('nextStage')}
           aria-keyshortcuts="N"
           onclick={() => startStage(opts.stage + 1)}
         >
@@ -181,19 +179,19 @@
   <div class="row range">
     <button
       class="bar"
-      title="Перейти к такту"
+      title={t('goBar')}
       onclick={(e) => panel('bar', e.currentTarget)}
       style:--digits={digits}
     >
       <span class="numbers">
-        <span>Такт&nbsp;</span>{bar} <span class="muted">/ {song.bars.length}</span>
+        <span>{t('bar')}&nbsp;</span>{bar} <span class="muted">/ {song.bars.length}</span>
       </span>
       <small>A–B · {selectedBars(song, a, b)}</small>
     </button>
     <button
       class="icon repeat"
       aria-pressed={opts.looping}
-      title="Повтор A–B"
+      title={t('loop')}
       onclick={() => configure({ looping: !opts.looping })}
     >
       <Repeat2 size={19} />
@@ -212,7 +210,7 @@
     <div
       class="track"
       role="slider"
-      aria-label="Позиция в пьесе"
+      aria-label={t('position')}
       aria-valuenow={Math.round(snap.pos)}
       aria-valuemin={0}
       aria-valuemax={Math.ceil(song.duration)}
@@ -232,7 +230,7 @@
     {#each [['a', a], ['b', b]] as [k, val]}
       <button
         class={['handle', k]}
-        title={'Граница ' + String(k).toUpperCase() + ' · ' + preciseTime(+val)}
+        title={t('boundary') + ' ' + String(k).toUpperCase() + ' · ' + preciseTime(+val)}
         style:left={(100 * +val) / song.duration + '%'}
         onpointerdown={(e) => begin(e, k === 'a' ? 'a' : 'b')}
         onkeydown={(e) => moveKey(e, k === 'a' ? 'a' : 'b')}
@@ -248,7 +246,8 @@
           Math.max(width - 86, width / 2)
         ) + 'px'}
       >
-        Такт {barAt(song, drag === 'b' ? Math.max(0, preview - 0.001) : preview) + 1} · {preciseTime(preview)}
+        {t('bar')}
+        {barAt(song, drag === 'b' ? Math.max(0, preview - 0.001) : preview) + 1} · {preciseTime(preview)}
       </div>{/if}
   </div>
   <span
@@ -259,30 +258,14 @@
     {clockText(snap.pos)}
     <span class="muted"><span class="divider">/&nbsp;</span>{clockText(song.duration)}</span>
   </span>
-  <div class="row zoom">
-    <button
-      class="sheet"
-      title="Нотный стан · S / Ы"
-      aria-label="Нотный стан"
-      aria-pressed={showSheet}
-      aria-keyshortcuts="S"
-      onclick={toggleSheet}
-    >
-      <Music size={18} /><span>Ноты</span>
-    </button>
-    <button class="fit" disabled={active(snap)} title={fitLabel} aria-label={fitLabel} onclick={fit}>
-      {#if zoomed}<UnfoldHorizontal size={18} /><span>88 клавиш</span>
-      {:else}<FoldHorizontal size={18} /><span>Уместить</span>{/if}
-    </button>
-    <button
-      class="icon"
-      disabled={active(snap)}
-      title="Масштаб клавиатуры"
-      onclick={(e) => panel('zoom', e.currentTarget)}
-    >
-      <ZoomIn size={18} />
-    </button>
-  </div>
+  <button
+    class="icon"
+    disabled={active(snap)}
+    title={t('zoom')}
+    onclick={(e) => panel('zoom', e.currentTarget)}
+  >
+    <ZoomIn size={18} />
+  </button>
 </div>
 
 <style>
@@ -296,7 +279,7 @@
     flex-shrink: 0;
   }
   .readout {
-    width: clamp(212px, 16.5vw, 324px);
+    width: clamp(178px, 14vw, 248px);
     min-width: 0;
     container-type: inline-size;
   }
@@ -317,8 +300,7 @@
     font-weight: 620;
     color: var(--text);
   }
-  .range,
-  .zoom {
+  .range {
     gap: 4px;
   }
   .bar {
@@ -349,36 +331,14 @@
   .scrubbing .head {
     background: var(--right);
   }
-  .fit {
-    color: var(--muted);
-    padding-inline: 8px;
-    width: 116px;
-    justify-content: flex-start;
-  }
   .sheet {
-    padding-inline: 10px;
+    flex-shrink: 0;
+    margin-left: -8px;
+    padding-inline: 8px;
     color: var(--muted);
   }
   .sheet[aria-pressed='true'] {
     color: var(--focus);
-  }
-  @media (max-width: 1440px) {
-    .guided .sheet {
-      width: var(--control);
-      padding: 0;
-    }
-    .guided .sheet span {
-      display: none;
-    }
-  }
-  @media (max-width: 1160px) {
-    .sheet {
-      width: var(--control);
-      padding: 0;
-    }
-    .sheet span {
-      display: none;
-    }
   }
   .coach {
     gap: 3px;
@@ -426,28 +386,10 @@
       width: 112px;
     }
   }
-  @media (max-width: 1300px) {
-    .guided .fit {
-      width: 36px;
-      padding: 0;
-      justify-content: center;
-    }
-    .guided .fit span {
-      display: none;
-    }
-  }
   @media (max-width: 1160px) {
     .bar {
       padding-inline: 6px;
       min-width: calc(61px + var(--digits) * 2ch);
-    }
-    .fit {
-      width: 36px;
-      padding: 0;
-      justify-content: center;
-    }
-    .fit span {
-      display: none;
     }
     .coach {
       gap: 0;
@@ -461,8 +403,7 @@
     .coach button[aria-pressed='true'] {
       width: 106px;
     }
-    .range,
-    .zoom {
+    .range {
       gap: 0;
     }
     .clock,
@@ -512,13 +453,6 @@
     }
     .guided .coach button[aria-pressed='true'] {
       width: 27px;
-    }
-    .fit,
-    .guided .fit {
-      width: 32px;
-    }
-    .readout {
-      width: 202px;
     }
   }
   .track {

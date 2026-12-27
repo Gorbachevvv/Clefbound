@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import type { Song, Snapshot, Practice, Note, NoteNames } from './types'
 import { barAt, upper } from './types'
 import { keys, noteName, type View } from './scene/geometry'
@@ -9,12 +10,10 @@ export function selectedBars(s: Song, a: number, b: number) {
 }
 
 export function rangeIssue(a: number, b: number, count: number) {
-  if (!Number.isInteger(a) || !Number.isInteger(b)) return 'Введите целые номера тактов в оба поля.'
+  if (!Number.isInteger(a) || !Number.isInteger(b)) return t('invalidBars')
   if (a < 1 || b > count || a > count || b < 1)
-    return count === 1
-      ? 'В пьесе один такт. Укажите 1 в обоих полях.'
-      : 'Укажите такты от 1 до ' + count + '.'
-  if (b < a) return 'Последний такт должен быть не раньше первого.'
+    return count === 1 ? t('singleBar') : t('barLimits', { count })
+  if (b < a) return t('barOrder')
   return ''
 }
 
@@ -49,7 +48,7 @@ export function offscreen(song: Song, p: Practice, s: Snapshot, v: View, names?:
     const x = keys[n.pitch].x
     if (x < v.first || x >= v.first + v.count) {
       const label = noteName(n.pitch, names, sheet ? song.bars[n.bar].fifths : undefined)
-      return x < v.first ? '← ' + label + ' левее' : label + ' правее →'
+      return x < v.first ? '← ' + label + ' ' + t('farLeft') : label + ' ' + t('farRight') + ' →'
     }
   }
 }

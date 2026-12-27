@@ -1,10 +1,17 @@
 <script lang="ts">
+  import { nativeText } from '../nativeText'
+  import { t } from '../i18n.svelte'
   import { onMount } from 'svelte'
   import { AudioLines, FolderOpen, RefreshCw, SlidersHorizontal, Volume2 } from '@lucide/svelte'
   import { api } from '../bridge'
   import type { InstrumentStatus, Catalog, Ports, Prefs } from '../types'
 
-  let { tone = $bindable(), ports, prefs }: { tone?: InstrumentStatus; ports: Ports; prefs: Prefs } = $props()
+  let {
+    tone = $bindable(),
+    ports,
+    prefs,
+    connecting,
+  }: { tone?: InstrumentStatus; ports: Ports; prefs: Prefs; connecting: boolean } = $props()
   let catalog = $state.raw<Catalog>({ vst: [], midi: [] })
   let vst = $state(''),
     midi = $state(''),
@@ -13,7 +20,12 @@
     message = $state('')
   let reading = $state(false)
   let request = 0
-  const working = $derived(!!pending || !!tone?.loading)
+  let polling = false
+  let audition: { id: string; last: number; until: number } | undefined
+  let manual = $state(false)
+  const working = $derived(connecting || !!pending || !!tone?.loading || !!tone?.editorBusy)
+  const loading = $derived(!!tone?.loading)
+  const selecting = $derived(pending === 'file' || pending.startsWith('vst-') || pending.startsWith('port-'))
   const isVst = $derived(tone?.id.startsWith('vst-') ?? false)
   const external = $derived(tone?.id.startsWith('port-') ?? false)
   const chosen = $derived(catalog.vst.find((item) => item.id === vst))
@@ -27,7 +39,7 @@
       const data = await api.listInstruments()
       catalog = data
       vst =
-        data.vst.find((i) => i.id === vst)?.id ??
+        data.vst.find((i) => i.id === (manual ? vst : tone?.id))?.id ??
         data.vst.find((i) => i.id === tone?.id)?.id ??
         data.vst.find((i) => i.label.startsWith('Pianoteq'))?.id ??
         ''
@@ -38,8 +50,35 @@
       reading = false
     }
   }
+  async function poll() {
+    if (polling || (pending && !selecting)) return
+    polling = true
+    const id = request
+    try {
+      const state = await api.instrumentStatus()
+      if (id !== request || (pending && !state.loading)) return
+      if (tone?.id !== state.id) {
+        message = ''
+        if (!manual && state.id.startsWith('vst-')) vst = state.id
+        if (state.id.startsWith('port-')) midi = state.id
+      }
+      tone = state
+      if (audition && performance.now() >= audition.until) {
+        if (state.id === audition.id && state.lastAudio <= audition.last) {
+          message = t('silent')
+        }
+        audition = undefined
+      }
+    } catch (e) {
+      if (id === request) problem = String(e)
+    } finally {
+      polling = false
+    }
+  }
   async function act(action: string) {
+    if (working && action !== 'cancel' && action !== 'builtin') return
     const id = ++request
+    audition = undefined
     problem = ''
     message = ''
     pending = action
@@ -47,30 +86,29 @@
       const result = await api.instrument(action)
       if (id !== request) return
       tone = result
-      if (action === 'file' && result.id.startsWith('vst-')) {
+      if ((action === 'file' || action.startsWith('vst-')) && result.id.startsWith('vst-')) {
         vst = result.id
-        await refresh()
+        manual = false
+        if (action === 'file') await refresh()
       }
-      if (action === 'test')
-        message =
-          prefs.sample === 0
-            ? 'Увеличьте громкость образца во вкладке «MIDI и звук».'
-            : 'Проверочная нота — До4 (C4).'
+      if (action === 'test') {
+        if (prefs.sample > 0 && result.id.startsWith('vst-'))
+          audition = { id: result.id, last: result.lastAudio, until: performance.now() + 900 }
+        message = prefs.sample === 0 ? t('raiseVolume') : t('testNote')
+      }
     } catch (e) {
       if (id === request) problem = String(e)
     } finally {
-      if (id === request) pending = ''
+      if (id === request) {
+        pending = ''
+        void poll()
+      }
     }
   }
   onMount(() => {
     void refresh()
-    const timer = setInterval(() => {
-      if (pending) return
-      void api
-        .instrumentStatus()
-        .then((v) => (tone = v))
-        .catch(() => {})
-    }, 380)
+    void poll()
+    const timer = setInterval(poll, 320)
     return () => {
       clearInterval(timer)
       request++
@@ -81,49 +119,68 @@
 <div class="row sound">
   <AudioLines size={21} />
   <div class="summary" aria-live="polite">
-    <strong class="ellipsis" title={tone?.detail || tone?.label}>
-      {tone?.loading ? 'Подключаем ' + tone.loading + '…' : (tone?.label ?? 'Встроенное пианино')}
+    <strong class="ellipsis" title={tone?.id === 'builtin' ? t('builtin') : tone?.detail || tone?.label}>
+      {tone?.loading
+        ? t('connecting', { name: tone.loading === 'инструмент' ? 'VST3' : tone.loading })
+        : !tone || tone.id === 'builtin'
+          ? t('builtin')
+          : tone.label}
     </strong>
     <small class="ellipsis">
       {isVst
-        ? 'VST3 · ' + (tone?.saved ? 'Тембр сохранён' : tone?.detail.split(' · ').at(-1))
+        ? 'VST3 · ' + (tone?.saved ? t('saved') : tone?.detail.split(' · ').at(-1))
         : external
-          ? 'Выход MIDI · каналы 1–3'
+          ? t('midiOut')
           : 'Upright Piano KW · FreePats'}
     </small>
   </div>
   <button class="secondary" onclick={() => act('test')} disabled={working}>
-    <Volume2 size={17} /> Проверить звук
+    <Volume2 size={17} />
+    {t('testSound')}
   </button>
 </div>
-{#if tone?.id && (tone.id !== 'builtin' || working)}
+{#if tone?.id && (tone.id !== 'builtin' || loading)}
   <div class="row options">
     {#if tone.editor}
       <button class="secondary" disabled={working} onclick={() => act(tone?.opened ? 'apply' : 'editor')}>
         <SlidersHorizontal size={16} />
-        {tone.opened ? 'Применить и закрыть' : 'Окно плагина'}
+        {pending === 'apply'
+          ? t('applying')
+          : pending === 'editor'
+            ? t('opening')
+            : tone.opened
+              ? t('applyClose')
+              : t('pluginWindow')}
       </button>
     {/if}
-    <button class="secondary" disabled={pending === 'builtin'} onclick={() => act('builtin')}>
-      {working ? 'Отменить подключение' : 'Вернуть встроенное'}
+    <button
+      class="secondary"
+      disabled={connecting || (!!pending && !loading) || pending === 'cancel'}
+      onclick={() => act(loading ? 'cancel' : 'builtin')}
+    >
+      {loading ? t('cancel') : t('restore')}
     </button>
   </div>
-  {#if tone.opened}<p class="hint">
-      Выберите звук в окне инструмента. Закройте его, чтобы применить тембр ко всем партиям.
+  {#if tone.opened && !loading}<p class="hint">
+      {t('editorHelp', { name: tone.label })}
     </p>{/if}
 {/if}
 {#if problem || tone?.problem}
-  <p class="attention" role="alert">{problem || tone?.problem}</p>
+  <p class="attention" role="alert" title={problem || tone?.problem || undefined}>
+    {nativeText(problem || tone?.problem)}
+  </p>
 {:else if message || working}
-  <p class="hint" role="status">{working ? 'Подождите, пока инструмент загрузится.' : message}</p>
+  <p class="hint" role="status">
+    {loading || selecting ? t('wait') : working ? t('changing') : message}
+  </p>
 {/if}
 <hr />
 <div class="row">
-  <h3 class="spacer">Плагин VST3</h3>
+  <h3 class="spacer">{t('plugin')}</h3>
   <button
     class="icon"
-    title="Обновить список"
-    aria-label="Обновить список"
+    title={t('refresh')}
+    aria-label={t('refresh')}
     disabled={working || reading}
     onclick={refresh}
   >
@@ -131,15 +188,25 @@
   </button>
 </div>
 <div class="pick">
-  <select aria-label="Плагин VST3" bind:value={vst} disabled={reading || working} title={chosen?.detail}>
-    <option value="">{reading ? 'Поиск плагинов…' : 'Выберите инструмент'}</option>
+  <select
+    aria-label={t('plugin')}
+    bind:value={vst}
+    onchange={() => {
+      manual = true
+      message = ''
+      problem = ''
+    }}
+    disabled={reading || working}
+    title={chosen?.detail}
+  >
+    <option value="">{reading ? t('scanning') : t('chooseInstrument')}</option>
     {#each catalog.vst as v}<option value={v.id} title={v.detail}>{v.label}</option>{/each}
   </select>
   <button
     class="icon secondary"
     disabled={working}
-    aria-label="Выбрать файл VST3"
-    title="Выбрать файл VST3"
+    aria-label={t('vstFile')}
+    title={t('vstFile')}
     onclick={() => act('file')}
   >
     <FolderOpen size={18} />
@@ -149,37 +216,42 @@
     disabled={!vst || working || vst === tone?.id}
     onclick={() => act(vst)}
   >
-    {vst && vst === tone?.id ? 'Подключён' : 'Подключить'}
+    {vst && vst === tone?.id ? t('connected') : t('connect')}
   </button>
 </div>
 <p class="hint">
-  Выбирайте только знакомые инструменты x64. В списке могут быть и эффекты. Отдельно запускать Pianoteq не
-  нужно.
+  {#if manual && chosen && chosen.id !== tone?.id && !working}
+    {t('chooseHelp', {
+      name: chosen.label,
+      active: !tone || tone.id === 'builtin' ? t('builtin') : tone.label,
+    })}
+  {:else}
+    {t('trusted')}
+  {/if}
 </p>
-<h3>Другое приложение</h3>
+<h3>{t('other')}</h3>
 <div class="pick port">
-  <select aria-label="Программный выход MIDI" bind:value={midi} disabled={reading || working}>
-    <option value="">{catalog.midi.length ? 'Выберите выход MIDI' : 'Нет программных выходов'}</option>
+  <select aria-label={t('virtual')} bind:value={midi} disabled={reading || working}>
+    <option value="">{catalog.midi.length ? t('chooseOutput') : t('noOutput')}</option>
     {#each catalog.midi as port}<option value={port.id}>{port.label}</option>{/each}
   </select>
   <button
     class={midi && midi !== tone?.id && !feedback ? 'primary' : 'secondary'}
-    aria-label="Подключить выход MIDI"
+    aria-label={t('connectOutput')}
     disabled={!midi || working || feedback || midi === tone?.id}
     onclick={() => act(midi)}
   >
-    {midi && midi === tone?.id ? 'Подключён' : 'Подключить'}
+    {midi && midi === tone?.id ? t('connected') : t('connect')}
   </button>
 </div>
 {#if feedback}
-  <p class="attention">Этот порт уже принимает нажатия. Выберите другой выход.</p>
+  <p class="attention">{t('loopback')}</p>
 {:else}
   <p class="hint">
-    Выберите здесь виртуальный порт, а в приложении — его вход и все каналы. Метроном останется в Clefbound.
-    На Casio ноты не отправляются.
+    {t('portHelp')}
   </p>
 {/if}
-<small>Смена инструмента и проверка звука ставят урок на паузу.</small>
+<small>{t('pauseSound')}</small>
 
 <style>
   .sound {

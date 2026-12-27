@@ -1,30 +1,42 @@
 <script lang="ts">
-  import { FolderOpen, Play, Piano, Settings2, Music2, ArrowRight, Volume2, VolumeX } from '@lucide/svelte'
+  import { t, languages } from '../i18n.svelte'
+  import { FolderOpen, Play, Piano, Settings2, Music2, ArrowRight } from '@lucide/svelte'
   import type { Ports, Source, NoteNames } from '../types'
   import ScreenButton from './ScreenButton.svelte'
-  import { keyboard, noteName } from '../scene/geometry'
+  import { noteName } from '../scene/geometry'
+  import type { Attachment } from 'svelte/attachments'
   import logo from '../../assets/mark.svg'
   let {
     open,
     settings,
+    updateVersion,
+    showUpdate,
+    locale,
+    setLocale,
     last,
     ports,
     pitch,
     busy,
-    live = false,
-    monitor,
+    keyboard,
+    pressed,
+    loadingTone,
     names,
     fullscreen,
     screen,
   }: {
     open: (kind: string) => void
     settings: () => void
+    updateVersion: string
+    showUpdate: () => void
+    locale: string
+    setLocale: (language: string) => void
     last: Source | null
     ports: Ports
     pitch: number
     busy: boolean
-    live?: boolean
-    monitor?: () => void
+    keyboard: Attachment<HTMLCanvasElement>
+    pressed: number[]
+    loadingTone: boolean
     names?: NoteNames
     fullscreen: boolean
     screen: () => void
@@ -35,61 +47,65 @@
   <header>
     <div class="identity"><img src={logo} alt="" width="34" height="34" /> Clefbound</div>
     <div class="row">
-      <button onclick={settings} title="Настройки"><Settings2 size={20} /> Настройки</button>
+      {#if updateVersion}
+        <button class="update" onclick={showUpdate}>{t('available', { version: updateVersion })}</button>
+      {/if}
+      <select
+        aria-label={t('language')}
+        value={locale}
+        disabled={busy}
+        onchange={(e) => setLocale(e.currentTarget.value)}
+      >
+        {#each Object.entries(languages) as [code, label]}
+          <option value={code} lang={code}>{label}</option>
+        {/each}
+      </select>
+      <button onclick={settings} title={t('settings')}><Settings2 size={20} /> {t('settings')}</button>
       <ScreenButton {fullscreen} {screen} />
     </div>
   </header>
   <div class="center">
     <div class="start">
       <button class="primary open" disabled={busy} onclick={() => open('open')}>
-        <FolderOpen size={23} />{busy ? 'Открываем…' : 'Открыть MIDI'}
+        <FolderOpen size={23} />{busy ? t('opening') : t('openMidi')}
       </button>
-      <p>или перетащите файл .mid или .midi в окно</p>
+      <p>{t('drop')}</p>
       <div class="choices">
         {#if last}
           <button onclick={() => open('last')} disabled={busy}>
             <Play size={19} /><span class="ellipsis">
-              Продолжить<small class="ellipsis">{last.title}</small>
+              {t('resume')}<small class="ellipsis">{last.path === null ? t('demo') : last.title}</small>
             </span><ArrowRight size={17} />
           </button>
         {/if}
         <button onclick={() => open('demo')} disabled={busy}>
-          <Music2 size={20} /><span>Две линии<small>Упражнение для двух рук</small></span><ArrowRight
-            size={17}
-          />
+          <Music2 size={20} /><span>{t('demo')}<small>{t('exercise')}</small></span><ArrowRight size={17} />
         </button>
       </div>
     </div>
   </div>
   <div class="midi">
-    <button onclick={settings} title="Настроить вход MIDI">
-      <Piano size={19} />{ports.connected ?? 'Инструмент не подключён'}
+    <button onclick={settings} title={t('midiSetup')}>
+      <Piano size={19} />{ports.connected ?? t('disconnected')}
     </button>
-    {#if monitor}
-      <button onclick={monitor} aria-pressed={live} aria-label="Мои ноты на ПК" disabled={busy}>
-        {#if live}<Volume2 size={18} />{:else}<VolumeX size={18} />{/if}
-        Мои ноты на ПК {live ? 'вкл.' : 'выкл.'}
-      </button>
-    {/if}
     <span role="status">
-      {pitch >= 0
-        ? 'Получена нота ' + noteName(pitch, names)
-        : ports.connected
-          ? 'Нажмите любую клавишу'
-          : 'Показ и звук на ПК доступны без MIDI-клавиатуры'}
+      {#if loadingTone}
+        {t('loading')}
+      {:else if pressed.length}
+        {pressed.map((k) => noteName(k, names)).join(' · ')}
+      {:else if pitch >= 0 && ports.connected}
+        {t('received', { note: noteName(pitch, names) })}
+      {:else}
+        {t(ports.connected ? 'clickOrPlay' : 'clickKey')}
+      {/if}
     </span>
   </div>
-  <div class="keys" aria-hidden="true">
-    {#each keyboard as k}
-      <i
-        class={[k.black ? 'black' : 'white', { lit: pitch === k.pitch }]}
-        style:left={((k.x - k.w / 2) / 52) * 100 + '%'}
-        style:width={(k.w / 52) * 100 + '%'}
-      >
-        {#if k.pitch % 12 === 0}<span>{noteName(k.pitch, names)}</span>{/if}
-      </i>
-    {/each}
-  </div>
+  <canvas
+    class="keys"
+    style:cursor={loadingTone ? 'wait' : 'pointer'}
+    {@attach keyboard}
+    aria-label={t('pianoAlt')}
+  ></canvas>
 </section>
 
 <style>
@@ -97,7 +113,6 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding-bottom: 20px;
   }
   header,
   .identity,
@@ -118,6 +133,14 @@
   }
   header button {
     color: var(--muted);
+  }
+  header select {
+    font-size: 13px;
+    max-width: 165px;
+  }
+  header .update {
+    color: var(--left);
+    white-space: normal;
   }
   .center {
     flex: 1;
@@ -178,54 +201,34 @@
     color: var(--text);
   }
   .midi span {
+    min-width: 194px;
+    max-width: 46vw;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     border-left: 1px solid var(--rule);
     padding-left: 20px;
     font-size: 13px;
   }
   .keys {
-    height: min(11vw, 22vh);
-    position: relative;
-    background: var(--ink);
+    width: 100%;
+    flex: none;
+    touch-action: none;
+    display: block;
   }
-  .keys i {
-    position: absolute;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    font-style: normal;
-    color: #5a5c60;
-    font-size: 11px;
-    top: 0;
-  }
-  .white {
-    background: var(--ivory);
-    height: 100%;
-    border-radius: 0 0 4px 4px;
-    border: 1px solid var(--field);
-    box-shadow: inset 0 -5px 0 #ccc8bf;
-    padding-bottom: 12px;
-  }
-  .black {
-    height: 61%;
-    background: var(--ebony);
-    box-shadow:
-      inset 0 -6px 0 #111214,
-      1px 3px 4px #18181c50;
-    border-radius: 0 0 3px 3px;
-  }
-  .keys .lit {
-    background: var(--right);
-    transform: translateY(3px);
-  }
-  @media (max-width: 1300px) {
-    .keys .white span {
-      font-size: 10px;
-      letter-spacing: -0.03em;
+  @media (max-height: 640px) {
+    header {
+      height: 54px;
     }
-  }
-  @media (max-width: 1050px) {
-    .keys .white span {
-      transform: scaleX(0.82);
+    .midi {
+      margin: 8px auto;
+    }
+    .choices {
+      margin-top: 16px;
+      padding-top: 6px;
+    }
+    .choices button {
+      height: 52px;
     }
   }
 </style>

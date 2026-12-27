@@ -157,7 +157,7 @@ pub fn parse(bytes: &[u8], title: String) -> Result<Song, String> {
                 }
             })
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("Дорожка {}", ti + 1));
+            .unwrap_or_default();
         let mut ids = [None; 16];
         for e in track {
             tick += u64::from(e.delta.as_int());

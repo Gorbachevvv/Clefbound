@@ -13,6 +13,7 @@ pub struct Ports {
 pub enum Incoming {
     Wake,
     Midi(KeyInput, f64),
+    Screen(u128, f64),
     Devices(Ports),
 }
 pub fn ingest(tx: &Sender<Incoming>, stamp: f64, bytes: &[u8]) {

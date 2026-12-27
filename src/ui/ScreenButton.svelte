@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { t } from '../i18n.svelte'
   import { Expand, Shrink } from '@lucide/svelte'
   let { fullscreen, screen }: { fullscreen: boolean; screen: () => void } = $props()
-  const label = $derived(fullscreen ? 'Выйти из полноэкранного режима' : 'Полный экран')
+  const label = $derived(fullscreen ? t('exitFull') : t('fullscreen'))
 </script>
 
 <button

@@ -7,6 +7,7 @@ const read = (f) =>
     .replace(/^\uFEFF/, '')
     .trim()
     .replaceAll('\r\n', '\n')
+    .replace(/[ \t]+$/gm, '')
 const manifest = JSON.parse(
   execFileSync(
     'cargo',
@@ -81,7 +82,9 @@ add(
 add('NSIS 3.13 · Windows installer', 'NSIS', 'https://nsis.sourceforge.io/', ['licenses/NSIS-3.13.txt'])
 const body = [
   'Clefbound · Уведомления сторонних авторов',
-  'Модель рук MAOTESTE (MAO_LP3) и четыре карты материала предоставлены пользователем в hand-animation-test.zip. В этой персональной сборке модель переведена из FBX в GLB. Права остаются у правообладателей. Лицензия на публичное распространение модели не приложена.',
+  'Clefbound · GNU GPL v3 · https://github.com/Gorbachevvv/Clefbound',
+  read('LICENSE'),
+  'Модель рук MAOTESTE (MAO_LP3) и четыре карты материала принадлежат автору Clefbound. Модель преобразована из FBX в GLB.',
   'В комплекте также есть отдельные тексты лицензий FreePats (CC0) и Inter (OFL).',
   'Здесь указаны зависимости сборки под Windows x64, в том числе средства, использованные при компиляции. Одинаковые тексты лицензий объединены. Цифры в скобках отсылают к текстам ниже.',
   'Исходный код каждой неизменённой зависимости Rust под Mozilla Public License 2.0 доступен по ссылке на её точную версию на crates.io (Download). Воспроизводимая привязка приведена в Cargo.lock.\n',

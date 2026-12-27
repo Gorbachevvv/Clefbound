@@ -106,6 +106,28 @@ fn all_88_keys_sound_after_the_compensated_deadline() {
     }
 }
 #[test]
+fn screen_keyboard_plays_without_midi_echo_and_respects_live_gain() {
+    let mut m = mixer();
+    let out = m.out.clone();
+    let down = KeyInput::On(61, 84);
+    out.input(down);
+    assert_eq!(span(&mut m, 0, 7), 0.);
+    out.play_input(down, true);
+    assert!(span(&mut m, 70, 10) > 0.001);
+    out.configure(&Preferences::default());
+    assert!(span(&mut m, 170, 12) > 0.0001);
+    out.play_input(KeyInput::Off(61), true);
+    span(&mut m, 290, 300);
+    assert!(span(&mut m, 3290, 10) < 0.00001);
+    out.configure(&Preferences {
+        live: 0.,
+        ..Default::default()
+    });
+    out.play_input(down, true);
+    assert_eq!(span(&mut m, 3390, 10), 0.);
+}
+
+#[test]
 fn live_monitor_and_pedal_are_independent() {
     let mut m = mixer();
     let output = m.out.clone();
@@ -490,4 +512,73 @@ fn a_slow_plugin_never_blocks_the_mixer_and_stale_results_are_skipped() {
     m.out.attach(None);
     m.out.input(KeyInput::On(65, 98));
     assert!(span(&mut m, 15, 12) > 0.001)
+}
+
+#[test]
+fn delayed_vst_keeps_releases_and_discards_late_audio() {
+    use crate::tone::bridge::{NOTE, PEDAL, SLOTS};
+    let mut m = mixer();
+    let link = Arc::new(Link::create(true).unwrap());
+    let mem = link.mem();
+    m.out.attach(Some(link.clone()));
+    m.out.configure(&Preferences {
+        monitor: true,
+        ..Default::default()
+    });
+    m.out.input(KeyInput::On(65, 92));
+    m.out.input(KeyInput::Pedal(true));
+    assert_eq!(span(&mut m, 0, SLOTS as u32), 0.);
+    m.out.input(KeyInput::Off(65));
+    m.out.input(KeyInput::Pedal(false));
+    assert_eq!(span(&mut m, 160, 6), 0.);
+    assert_eq!(mem.failed.load(Relaxed), 0);
+    while let Some((id, cmd)) = mem.next() {
+        cmd.return_pcm(&[0.7; 960]);
+        mem.finish(id);
+    }
+    assert_eq!(block(&mut m, 220.), 0.);
+    let (_, cmd) = mem.next().unwrap();
+    assert!(
+        cmd.events()
+            .any(|e| e.kind == NOTE && e.key == 65 && e.value == 0)
+    );
+    assert!(cmd.events().any(|e| e.kind == PEDAL && e.value == 0));
+    // A genuinely wedged helper is still reported to the supervisor.
+    assert_eq!(span(&mut m, 230, SLOTS as u32 + 101), 0.);
+    assert_eq!(mem.failed.load(Relaxed), 2);
+}
+
+#[test]
+fn switching_cannot_leak_builtin_notes_or_the_last_block_of_a_previous_plugin() {
+    use crate::tone::bridge::NOTE;
+    let mut m = mixer();
+    let o = m.out.clone();
+    o.configure(&Preferences {
+        monitor: true,
+        ..Default::default()
+    });
+    o.switching(true);
+    o.input(KeyInput::On(60, 110));
+    assert_eq!(span(&mut m, 0, 8), 0.);
+    let first = Arc::new(Link::create(true).unwrap());
+    for _ in 0..o.queue.capacity() {
+        o.input(KeyInput::Reset);
+    }
+    o.attach(Some(first.clone()));
+    o.switching(false);
+    assert_eq!(block(&mut m, 80.), 0.);
+    let (id, cmd) = first.mem().next().unwrap();
+    cmd.return_pcm(&[0.7; 960]);
+    first.mem().finish(id);
+    let second = Arc::new(Link::create(true).unwrap());
+    o.attach(Some(second.clone()));
+    o.input(KeyInput::On(62, 85));
+    assert_eq!(block(&mut m, 90.), 0.);
+    assert!(first.mem().next().is_none());
+    let (_, cmd) = second.mem().next().unwrap();
+    assert!(
+        cmd.events()
+            .any(|e| e.kind == NOTE && e.key == 62 && e.value == 85)
+    );
+    assert_eq!(span(&mut m, 100, 8), 0.);
 }

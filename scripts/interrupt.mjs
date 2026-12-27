@@ -19,7 +19,7 @@ const result = []
 const exec = async (type, o = {}) => command('act', { action: { type, ...o } })
 try {
   await size(1280, 720)
-  await page.waitForSelector('canvas')
+  await page.waitForSelector('.field canvas')
   await inject([1])
   const session = await page.context().newCDPSession(page)
   await session.send('Animation.enable')
