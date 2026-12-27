@@ -10,6 +10,7 @@ import json
 import re
 import shutil
 import struct
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -83,11 +84,19 @@ def sources():
     folders = [".github/workflows", "src", "lab", "licenses", "assets", "tests", "docs", "scripts",
                "src-tauri/src", "src-tauri/examples", "src-tauri/icons",
                "src-tauri/resources", "src-tauri/tests",
-               ".impeccable/critique", ".impeccable/surfaces"]
+               ".impeccable/surfaces"]
+    # Exclude ignored files (diagnostics, local MIDI files, etc.) even in source folders.
+    # A standalone source ZIP can still be rebuilt without a Git checkout.
+    tracked = None
+    if (ROOT / ".git").exists():
+        paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+        tracked = set(paths.decode("utf-8").split("\0"))
     files = [ROOT / f for f in base if (ROOT / f).is_file()]
     for folder in folders:
         for f in (ROOT / folder).rglob("*"):
             if not f.is_file() or "__pycache__" in f.parts or f.name in ("Thumbs.db", ".DS_Store"):
+                continue
+            if tracked is not None and f.relative_to(ROOT).as_posix() not in tracked:
                 continue
             if (not f.resolve().is_relative_to(ROOT) or f.is_symlink() or
                     f.suffix.lower() in {".exe", ".dll", ".vst3", ".state", ".bin", ".log", ".key", ".pfx", ".p12", ".xml", ".tmp", ".pdb", ".pyc"}):
@@ -96,14 +105,7 @@ def sources():
     with zipfile.ZipFile(OUT / SOURCE, "w", zipfile.ZIP_DEFLATED, compresslevel=8) as archive:
         for f in sorted(files):
             relative = f.relative_to(ROOT).as_posix()
-            name = "Clefbound/" + relative
-            if relative.startswith(".impeccable/critique/") and f.suffix == ".md":
-                report = f.read_text(encoding="utf-8")
-                report = re.sub(r'(?m)^target_identity: .*$', 'target_identity: "file:src/App.svelte"', report)
-                report = re.sub(r'(?m)^target_path: .*$', 'target_path: "src/App.svelte"', report)
-                archive.writestr(name, report)
-            else:
-                archive.write(f, name)
+            archive.write(f, "Clefbound/" + relative)
     check_zip(OUT / SOURCE)
 
 
